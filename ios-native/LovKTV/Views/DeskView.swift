@@ -12,6 +12,7 @@ struct DeskView: View {
   @State private var pane: DeskPane = .queue
   @State private var confirmSkip = false
   @State private var showMix = false
+  @State private var queueScrolled = false
 
   // 歌曲动作
   @State private var actionSong: Song?
@@ -115,11 +116,20 @@ struct DeskView: View {
 
   private var desk: some View {
     VStack(spacing: 0) {
-      nowBar
+      stage
         .padding(.horizontal, KTVLayout.margin)
         .padding(.top, 4)
       SegBar(items: DeskPane.allCases, selection: $pane,
              title: { $0.rawValue },
+             icon: { pane in
+               switch pane {
+               case .queue: return "music.note.list"
+               case .library: return "square.stack.3d.up"
+               case .online: return "globe"
+               case .lyrics: return "text.quote"
+               case .playlists: return "rectangle.stack"
+               }
+             },
              badge: { $0 == .queue ? appState.visibleQueue.count : nil })
         .padding(.horizontal, KTVLayout.margin)
         .padding(.top, 10)
@@ -127,6 +137,7 @@ struct DeskView: View {
       paneContent
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+    .animation(.spring(duration: 0.38, bounce: 0.18), value: stageExpanded)
   }
 
   @ViewBuilder
@@ -140,106 +151,143 @@ struct DeskView: View {
     }
   }
 
-  // MARK: - 正在唱卡
+  // MARK: - 舞台（正在唱）
 
-  private var nowBar: some View {
-    GlassCard(padding: 10) {
-      HStack(spacing: 10) {
-        ArtView(seed: appState.room?.now_playing?.displayTitle ?? "♪",
-                size: 38)
-          .opacity(appState.room?.now_playing == nil ? 0.4 : 1)
-        VStack(alignment: .leading, spacing: 2) {
-          HStack(spacing: 5) {
-            NeonTag(text: appState.room?.now_playing == nil ? "空闲"
-                    : appState.room?.paused == true ? "已暂停" : "正在唱",
-                    color: appState.room?.now_playing == nil ? .secondary
-                    : appState.room?.paused == true ? .orange : KTV.lime)
-            Text("房间 \(appState.connection?.room ?? "")")
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-          }
-          Text(nowLine)
-            .font(.subheadline.weight(.semibold))
-            .lineLimit(1)
-        }
-        Spacer(minLength: 6)
-        nowButton(icon: appState.room?.paused == true ? "play.fill" : "pause.fill",
-                  prominent: true) {
-          KTVHaptics.tap()
-          Task { await appState.togglePlay() }
-        }
-        .disabled(appState.room?.now_playing == nil)
-        .opacity(appState.room?.now_playing == nil ? 0.45 : 1)
-        .accessibilityLabel(appState.room?.paused == true ? "继续" : "暂停")
-        nowButton(icon: "forward.fill", prominent: false) {
-          KTVHaptics.tap()
-          confirmSkip = true
-        }
-        .accessibilityLabel("切歌")
-      }
-    }
+  /// 只在已点面板、且队列滚在顶部时展开
+  private var stageExpanded: Bool { pane == .queue && !queueScrolled }
+
+  private var stage: some View {
+    let now = appState.room?.now_playing
+    return DeskStage(
+      now: now,
+      paused: appState.room?.paused == true,
+      roomCode: appState.connection?.room ?? "",
+      coverURL: now.flatMap { appState.client?.coverURL(song: $0) },
+      nextTitle: nextSong?.displayTitle,
+      expanded: stageExpanded,
+      onToggle: {
+        KTVHaptics.tap()
+        Task { await appState.togglePlay() }
+      },
+      onSkip: {
+        KTVHaptics.tap()
+        confirmSkip = true
+      },
+      onExpand: {
+        KTVHaptics.select()
+        queueScrolled = false
+        pane = .queue
+      })
   }
 
-  private var nowLine: String {
-    guard let now = appState.room?.now_playing else {
-      return "还没在唱 · 从曲库点一首"
-    }
-    return "\(now.displayTitle) · \(now.displayArtist)"
+  private var nextSong: Song? {
+    guard let room = appState.room else { return nil }
+    let after = room.queue.dropFirst((room.now_index ?? 0) + 1)
+    return after.first { !appState.isHidden($0) }
   }
 
-  private func nowButton(icon: String, prominent: Bool,
-                         action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Image(systemName: icon)
-        .font(.system(size: 13, weight: .bold))
-        .frame(width: 32, height: 32)
-        .foregroundStyle(prominent ? Color.white : Color.white.opacity(0.75))
-        .background {
-          if prominent {
-            Circle().fill(KTV.accent)
-              .shadow(color: KTV.pink.opacity(0.3), radius: 5, y: 2)
-          } else {
-            Circle().fill(Color.white.opacity(0.07))
-          }
-        }
-        .contentTransition(.symbolEffect(.replace))
+  /// 滚动偏移带回差：下滑超过 40pt 收起，回到顶部 8pt 内才展开，避免来回抖
+  private func updateQueueScroll(_ offset: CGFloat) {
+    if !queueScrolled, offset < -40 {
+      withAnimation(.spring(duration: 0.38, bounce: 0.18)) { queueScrolled = true }
+    } else if queueScrolled, offset > -8 {
+      withAnimation(.spring(duration: 0.38, bounce: 0.18)) { queueScrolled = false }
     }
-    .buttonStyle(.ktvPress)
   }
 
   // MARK: - 已点队列
 
+  /// 已点队列：行内只留序号 + 封面 + 歌名；"唱这首"右滑、"置顶"左滑，
+  /// 长按出同样的菜单，VoiceOver 走 accessibilityActions。
   private var queuePane: some View {
-    ScrollView {
-      LazyVStack(spacing: 0) {
-        ForEach(Array(appState.visibleQueue.enumerated()), id: \.element.queueItemID) { index, song in
-          QueueRow(index: index, song: song,
-                   isNowPlaying: index == (appState.room?.now_index ?? 0),
-                   canBump: appState.room?.canBump(at: index) == true,
-                   onPlay: { Task { await appState.playItem(song.queueItemID) } },
-                   onBump: { Task { await appState.bumpItem(song.queueItemID) } })
-          if index < appState.visibleQueue.count - 1 {
-            Divider().padding(.leading, 68)
-          }
-        }
-      }
-      .padding(.horizontal, 4)
-      .background {
-        RoundedRectangle(cornerRadius: KTVLayout.cardRadius, style: .continuous)
-          .fill(KTV.card.opacity(0.55))
-      }
-      .padding(.horizontal, KTVLayout.margin)
-      .padding(.bottom, 100)
+    let queue = appState.visibleQueue
+    let nowIndex = appState.room?.now_index ?? 0
+    let singing = appState.room?.now_playing != nil && appState.room?.paused != true
+    return List {
+      // 首行顶部读滚动偏移，驱动舞台收起（onGeometryChange 兼容 iOS 16+）
+      Color.clear
+        .frame(height: 0)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.frame(in: .named("deskQueue")).minY
+        } action: { updateQueueScroll($0) }
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
 
-      if appState.visibleQueue.isEmpty {
+      ForEach(Array(queue.enumerated()), id: \.element.queueItemID) { index, song in
+        let isNow = index == nowIndex
+        let canBump = appState.room?.canBump(at: index) == true
+        QueueRow(number: index + 1, song: song,
+                 coverURL: appState.client?.coverURL(song: song),
+                 isNowPlaying: isNow, singing: singing)
+          .listRowInsets(EdgeInsets(top: 0, leading: KTVLayout.margin,
+                                    bottom: 0, trailing: KTVLayout.margin))
+          .listRowBackground(isNow ? KTV.lime.opacity(0.07) : Color.clear)
+          .listRowSeparatorTint(Color.white.opacity(0.06))
+          .alignmentGuide(.listRowSeparatorLeading) { _ in 92 }
+          .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !isNow {
+              Button { playQueued(song) } label: { Label("唱这首", systemImage: "play.fill") }
+                .tint(KTV.pink)
+            }
+          }
+          .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if canBump {
+              Button { bumpQueued(song) } label: { Label("置顶", systemImage: "arrow.up.to.line") }
+                .tint(KTV.violet)
+            }
+          }
+          .contextMenu {
+            if !isNow {
+              Button { playQueued(song) } label: { Label("唱这首", systemImage: "play.fill") }
+            }
+            if canBump {
+              Button { bumpQueued(song) } label: { Label("置顶", systemImage: "arrow.up.to.line") }
+            }
+          }
+          .accessibilityAction(named: "唱这首") {
+            if !isNow { playQueued(song) }
+          }
+          .accessibilityAction(named: "置顶") {
+            if canBump { bumpQueued(song) }
+          }
+      }
+
+      if queue.isEmpty {
         DeskEmpty(icon: "music.note.list", title: "还没点歌",
                   hint: "点过的歌会排在这里", actionTitle: "去曲库加点") {
           pane = .library
         }
         .padding(.top, 36)
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+      } else if queue.count > 1 {
+        Text("右滑唱这首 · 左滑置顶 · 长按更多")
+          .font(.caption2)
+          .foregroundStyle(.tertiary)
+          .frame(maxWidth: .infinity)
+          .padding(.top, 10)
+          .padding(.bottom, 90)
+          .listRowSeparator(.hidden)
+          .listRowBackground(Color.clear)
+          .accessibilityHidden(true)
       }
     }
+    .listStyle(.plain)
+    .scrollContentBackground(.hidden)
+    .coordinateSpace(name: "deskQueue")
+    .animation(.spring(duration: 0.35), value: queue.map(\.queueItemID))
     .refreshable { _ = await appState.refresh() }
+  }
+
+  private func playQueued(_ song: Song) {
+    KTVHaptics.tap()
+    Task { await appState.playItem(song.queueItemID) }
+  }
+
+  private func bumpQueued(_ song: Song) {
+    KTVHaptics.tap()
+    Task { await appState.bumpItem(song.queueItemID) }
   }
 
   // MARK: - 曲库（入库歌曲：搜索 + 点歌 + 收藏 + 更多）
@@ -497,56 +545,62 @@ struct DeskView: View {
 // MARK: - 队列行
 
 private struct QueueRow: View {
-  let index: Int
+  let number: Int
   let song: Song
+  let coverURL: URL?
   let isNowPlaying: Bool
-  let canBump: Bool
-  let onPlay: () -> Void
-  let onBump: () -> Void
+  let singing: Bool
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @ScaledMetric(relativeTo: .title3) private var numberWidth: CGFloat = 34
 
   var body: some View {
     HStack(spacing: 12) {
+      // 点歌机式大号序号；正在唱的那一行换成跳动的声波
       ZStack {
-        ArtView(seed: song.displayTitle, size: KTVLayout.artSize)
         if isNowPlaying {
-          Circle().fill(KTV.lime).frame(width: 13, height: 13)
-            .overlay(Circle().stroke(.white, lineWidth: 2))
-            .offset(x: 15, y: 15)
+          Image(systemName: "waveform")
+            .font(.title3.weight(.bold))
+            .foregroundStyle(singing ? KTV.lime : Color.orange)
+            .symbolEffect(.variableColor.iterative.dimInactiveLayers,
+                          options: .repeating,
+                          isActive: singing && !reduceMotion)
+        } else {
+          Text(String(format: "%02d", number))
+            .font(KTVType.index)
+            .foregroundStyle(Color.white.opacity(0.32))
         }
       }
-      VStack(alignment: .leading, spacing: 3) {
+      .frame(width: numberWidth, alignment: .leading)
+
+      ArtView(seed: song.displayTitle, size: KTVLayout.artSize, url: coverURL)
+
+      VStack(alignment: .leading, spacing: 4) {
         Text(song.displayTitle)
-          .font(.body.weight(.medium))
+          .font(KTVType.rowTitle)
+          .foregroundStyle(isNowPlaying ? KTV.lime : .primary)
           .lineLimit(1)
         HStack(spacing: 6) {
           if isNowPlaying {
-            NeonTag(text: "正在唱", color: KTV.lime)
+            NeonTag(text: singing ? "正在唱" : "已暂停", color: singing ? KTV.lime : .orange)
           } else if let badge = song.badge {
             NeonTag(text: badge.text, color: badge.isError ? .red : .orange)
           }
           Text(song.displayArtist)
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
         }
       }
+
       Spacer(minLength: 8)
-      ChipButton(title: "唱这首", icon: "play.fill",
-                 style: .tinted,
-                 tint: isNowPlaying ? KTV.lime : KTV.accentColor,
-                 action: onPlay)
-        .disabled(isNowPlaying)
-      if canBump {
-        IconCircleButton(icon: "arrow.up.to.line", tint: .secondary, filled: false,
-                         action: onBump)
-          .accessibilityLabel("置顶")
-      }
     }
-    .padding(.horizontal, 10).padding(.vertical, 8)
-    .background {
-      if isNowPlaying {
-        RoundedRectangle(cornerRadius: KTVLayout.rowRadius, style: .continuous)
-          .fill(KTV.lime.opacity(0.08))
-      }
-    }
+    .padding(.vertical, 10)
+    .contentShape(Rectangle())
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(isNowPlaying
+                        ? "\(singing ? "正在唱" : "已暂停")，\(song.displayTitle)，\(song.displayArtist)"
+                        : "第 \(number) 首，\(song.displayTitle)，\(song.displayArtist)")
   }
 }
 

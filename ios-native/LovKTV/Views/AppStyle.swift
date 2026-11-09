@@ -18,7 +18,11 @@ enum KTV {
   static var accentColor: Color { pink }
 
   static var accent: LinearGradient {
-    LinearGradient(colors: [pink, violet, cyan],
+    LinearGradient(colors: [pink, violet],
+                   startPoint: .leading, endPoint: .trailing)
+  }
+  static var accentSoft: LinearGradient {
+    LinearGradient(colors: [pink.opacity(0.28), violet.opacity(0.18)],
                    startPoint: .leading, endPoint: .trailing)
   }
   static var accentVertical: LinearGradient {
@@ -36,7 +40,20 @@ enum KTVLayout {
   static let artSize: CGFloat = 44       // 行内封面
   static let artNowSize: CGFloat = 56    // 正在唱封面
   static let hitTarget: CGFloat = 44     // 最小点击区域
-  static let chipHeight: CGFloat = 30    // 胶囊按钮高度
+  static let chipHeight: CGFloat = 44    // 胶囊按钮保持完整点击区域
+}
+
+// MARK: - 字体令牌：歌名/标题走 rounded，数字一律等宽；全部跟随 Dynamic Type
+
+enum KTVType {
+  /// 舞台大标题（正在唱的歌名）
+  static let display = Font.system(.title2, design: .rounded, weight: .heavy)
+  /// 行内歌名
+  static let rowTitle = Font.system(.body, design: .rounded, weight: .semibold)
+  /// 点歌机式的大号队列序号
+  static let index = Font.system(.title3, design: .rounded, weight: .heavy).monospacedDigit()
+  /// 小号元信息（房间码、计数、时间）
+  static let meta = Font.caption2.monospacedDigit().weight(.semibold)
 }
 
 // MARK: - 触觉反馈（轻，不上 UIImpactGenerator 重档位）
@@ -72,9 +89,15 @@ struct KTVBackground: View {
   var body: some View {
     ZStack {
       KTV.bg.ignoresSafeArea()
-      // 顶部的紫粉光晕，像包厢顶灯
-      EllipticalGradient(colors: [KTV.violet.opacity(0.22), .clear],
-                         center: .top, startRadiusFraction: 0, endRadiusFraction: 0.55)
+      // 两束很轻的包厢灯光，给深色背景增加空间层次。
+      RadialGradient(colors: [KTV.violet.opacity(0.20), .clear],
+                     center: .topTrailing, startRadius: 0, endRadius: 420)
+        .ignoresSafeArea()
+      RadialGradient(colors: [KTV.cyan.opacity(0.07), .clear],
+                     center: .bottomLeading, startRadius: 0, endRadius: 360)
+        .ignoresSafeArea()
+      LinearGradient(colors: [.clear, KTV.bg.opacity(0.42)],
+                     startPoint: .top, endPoint: .bottom)
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
@@ -92,14 +115,16 @@ struct GlassCard<Content: View>: View {
       .padding(padding)
       .background {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
-          .fill(KTV.card.opacity(0.82))
+          .fill(.ultraThinMaterial)
           .overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-              .stroke(LinearGradient(colors: [KTV.pink.opacity(0.22), KTV.cyan.opacity(0.10)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing),
-                      lineWidth: 1)
+              .fill(KTV.card.opacity(0.56))
           }
-          .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+          .overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+              .stroke(Color.white.opacity(0.10), lineWidth: 1)
+          }
+          .shadow(color: .black.opacity(0.24), radius: 18, y: 8)
       }
   }
 }
@@ -119,12 +144,31 @@ struct NeonTag: View {
   }
 }
 
+// MARK: - 直播状态
+
+struct LiveDot: View {
+  var color: Color = KTV.lime
+  var body: some View {
+    HStack(spacing: 6) {
+      Circle().fill(color).frame(width: 7, height: 7)
+      Text("LIVE")
+        .font(.caption2.weight(.bold).monospaced())
+        .foregroundStyle(color)
+    }
+    .padding(.horizontal, 8)
+    .frame(minHeight: 28)
+    .background(color.opacity(0.12), in: Capsule())
+    .overlay(Capsule().stroke(color.opacity(0.24), lineWidth: 1))
+  }
+}
+
 // MARK: - 分段条：曲库入库/在线、点歌台面板统一一种画法
 
 struct SegBar<Item: Hashable>: View {
   let items: [Item]
   @Binding var selection: Item
   var title: (Item) -> String
+  var icon: ((Item) -> String?)? = nil
   var badge: (Item) -> Int? = { _ in nil }
   var disabled: (Item) -> Bool = { _ in false }
 
@@ -137,7 +181,11 @@ struct SegBar<Item: Hashable>: View {
             selection = item
           }
         } label: {
-          HStack(spacing: 4) {
+          HStack(spacing: 5) {
+            if let iconName = icon?(item) {
+              Image(systemName: iconName)
+                .font(.caption.weight(.semibold))
+            }
             Text(title(item))
             if let n = badge(item), n > 0 {
               Text("\(n)")
@@ -147,13 +195,18 @@ struct SegBar<Item: Hashable>: View {
           }
           .font(.subheadline.weight(.semibold))
           .frame(maxWidth: .infinity)
-          .padding(.vertical, 7)
+          .frame(minHeight: KTVLayout.hitTarget)
           .background {
             if selection == item {
-              RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KTV.accent)
+              RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(KTV.accentSoft)
+                .overlay(alignment: .bottom) {
+                  Capsule().fill(KTV.pink).frame(width: 22, height: 2)
+                    .padding(.bottom, 2)
+                }
             }
           }
-          .foregroundStyle(selection == item ? Color.white : Color.white.opacity(0.6))
+          .foregroundStyle(selection == item ? Color.white : Color.white.opacity(0.58))
         }
         .buttonStyle(.ktvPress)
         .disabled(disabled(item))
@@ -163,7 +216,9 @@ struct SegBar<Item: Hashable>: View {
       }
     }
     .padding(4)
-    .background(KTV.cardSoft.opacity(0.7), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+      .stroke(Color.white.opacity(0.07), lineWidth: 1))
   }
 }
 
@@ -183,8 +238,8 @@ struct ChipButton: View {
         if let icon { Image(systemName: icon).font(.caption.weight(.bold)) }
         Text(title)
       }
-      .font(.subheadline.weight(.semibold))
-      .padding(.horizontal, 14)
+      .font(.callout.weight(.semibold))
+      .padding(.horizontal, 13)
       .frame(minHeight: KTVLayout.chipHeight)
       .background {
         Capsule().fill(backgroundFill)
@@ -257,7 +312,11 @@ struct NowActButton: View {
               .stroke(KTV.accentColor.opacity(0.4), lineWidth: 1))
         } else {
           RoundedRectangle(cornerRadius: 13, style: .continuous)
-            .fill(Color.white.opacity(0.055))
+            .fill(.ultraThinMaterial)
+            .overlay {
+              RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(Color.white.opacity(0.035))
+            }
         }
       }
     }
@@ -279,7 +338,7 @@ struct IconCircleButton: View {
       Image(systemName: icon)
         .font(.system(size: size * 0.52, weight: .semibold))
         .foregroundStyle(tint)
-        .frame(width: KTVLayout.hitTarget * 0.78, height: KTVLayout.hitTarget * 0.78)
+        .frame(width: KTVLayout.hitTarget, height: KTVLayout.hitTarget)
         .contentShape(Rectangle())
         .contentTransition(.symbolEffect(.replace))
     }
@@ -338,7 +397,7 @@ struct SearchField: View {
       }
     }
     .padding(.horizontal, 12)
-    .frame(minHeight: 38)
+    .frame(minHeight: KTVLayout.hitTarget)
     .background(KTV.cardSoft.opacity(0.85), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
       .stroke(focused ? KTV.accentColor.opacity(0.5) : .clear, lineWidth: 1))

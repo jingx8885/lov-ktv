@@ -50,8 +50,41 @@ final class AppState {
       let roomCode = ProcessInfo.processInfo.environment["LOVKTV_OFFICIAL_ROOM"] ?? ""
       Task { _ = await self.officialInject(apiKey: key, roomCode: roomCode) }
     }
+    if ProcessInfo.processInfo.environment["LOVKTV_MOCK_ROOM"] == "1" {
+      applyMockRoom()
+    }
     #endif
   }
+
+  #if DEBUG
+  /// 调 UI / 截图用的假房间（LOVKTV_MOCK_ROOM=1）：不连网，播控只改本地快照。
+  private(set) var mockRoom = false
+
+  private func applyMockRoom() {
+    mockRoom = true
+    apply(connection: Connection(server: URL(string: "http://localhost:8787")!,
+                                 room: "DEMO", mode: .selfHosted))
+    let songs = [
+      ("夜に駆ける", "YOASOBI"), ("残酷な天使のテーゼ", "高橋洋子"),
+      ("Lemon", "米津玄師"), ("晴天", "周杰伦"), ("ドライフラワー", "優里"),
+      ("红豆", "王菲"), ("怪獣の花唄", "Vaundy"), ("夜曲", "周杰伦"),
+    ].enumerated().map { i, pair in
+      Song(id: "q\(i)", song_id: "s\(i)", title: pair.0, artist: pair.1, status: "ready")
+    }
+    room = RoomSnapshot(code: "DEMO", paused: false, volume: 70,
+                        now_playing: songs[0], queue: songs, now_index: 0,
+                        vocal_mix: nil, lyric_mode: "all", lyric_size: 100,
+                        display_mode: nil)
+  }
+
+  private func mockAdvance(to index: Int) {
+    guard var snap = room, snap.queue.indices.contains(index) else { return }
+    snap.now_index = index
+    snap.now_playing = snap.queue[index]
+    snap.paused = false
+    room = snap
+  }
+  #endif
 
   // MARK: - 连接生命周期
 
@@ -128,6 +161,9 @@ final class AppState {
   /// 失败时返回错误文案；断线类错误会清掉房间快照提示重连。
   @discardableResult
   func refresh() async -> String? {
+    #if DEBUG
+    if mockRoom { return nil }
+    #endif
     guard let client else { return nil }
     do {
       room = try await client.room()
@@ -143,11 +179,17 @@ final class AppState {
   }
 
   func togglePlay() async {
+    #if DEBUG
+    if mockRoom { room?.paused.toggle(); return }
+    #endif
     guard let room, let client else { return }
     await run { self.room = try await client.play(paused: !room.paused) }
   }
 
   func skip() async {
+    #if DEBUG
+    if mockRoom { mockAdvance(to: (room?.now_index ?? 0) + 1); return }
+    #endif
     guard let client else { return }
     await run { self.room = try await client.skip() }
   }
@@ -159,12 +201,30 @@ final class AppState {
 
   /// 队列里“唱这首”
   func playItem(_ itemID: String) async {
+    #if DEBUG
+    if mockRoom {
+      if let i = room?.queue.firstIndex(where: { $0.queueItemID == itemID }) { mockAdvance(to: i) }
+      return
+    }
+    #endif
     guard let client else { return }
     await run { self.room = try await client.playItem(itemID) }
   }
 
   /// 置顶到待唱第一位
   func bumpItem(_ itemID: String) async {
+    #if DEBUG
+    if mockRoom {
+      // 与后端 room_store.bump 一致：挪到正在唱的下一位
+      guard var snap = room,
+            let i = snap.queue.firstIndex(where: { $0.queueItemID == itemID }),
+            snap.canBump(at: i) else { return }
+      let item = snap.queue.remove(at: i)
+      snap.queue.insert(item, at: (snap.now_index ?? 0) + 1)
+      room = snap
+      return
+    }
+    #endif
     guard let client else { return }
     await run { self.room = try await client.bumpItem(itemID) }
   }
@@ -382,6 +442,9 @@ final class AppState {
   /// WebSocket 实时快照：连上后在 DeskView 的 task 里跑，断线自动重连。
   /// 官方 ios_router 没暴露 /ws，连不上时退回 3s 轮询，两边都安全。
   func listenRoomSnapshots() async {
+    #if DEBUG
+    if mockRoom { return }
+    #endif
     guard let client else { return }
     while !Task.isCancelled, self.client != nil {
       guard let socket = await client.roomSocket() else { return }
