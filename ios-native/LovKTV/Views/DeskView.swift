@@ -198,7 +198,7 @@ struct DeskView: View {
   // MARK: - 已点队列
 
   /// 已点队列：行内只留序号 + 封面 + 歌名；"唱这首"右滑、"置顶"左滑，
-  /// 长按出同样的菜单，VoiceOver 走 accessibilityActions。
+  /// 长按出同样的菜单；VoiceOver 动作由 swipeActions 自动提供。
   private var queuePane: some View {
     let queue = appState.visibleQueue
     let nowIndex = appState.room?.now_index ?? 0
@@ -245,12 +245,8 @@ struct DeskView: View {
               Button { bumpQueued(song) } label: { Label("置顶", systemImage: "arrow.up.to.line") }
             }
           }
-          .accessibilityAction(named: "唱这首") {
-            if !isNow { playQueued(song) }
-          }
-          .accessibilityAction(named: "置顶") {
-            if canBump { bumpQueued(song) }
-          }
+          // VoiceOver 的"唱这首/置顶"由上面的 swipeActions 自动暴露，且只在可用时出现；
+          // 不要再加 accessibilityAction，否则每个动作会出现两次。
       }
 
       if queue.isEmpty {
