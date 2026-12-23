@@ -27,6 +27,8 @@ class RoomCommandPayload(BaseModel):
     lyric_mode: str | None = None
     lyric_size: int | None = None
     display_mode: str | None = None
+    key_shift: int | None = None
+    before: str | None = None
     paused: bool | int | float | str | None = None
 
     if ConfigDict is not None and hasattr(BaseModel, "model_validate"):
@@ -43,6 +45,10 @@ class RoomCommandPayload(BaseModel):
         if dump is not None:
             return dump(exclude_none=True)
         return self.dict(exclude_none=True)
+
+
+class RoomReactionPayload(BaseModel):
+    kind: str = ""
 
 
 class RoomLanPayload(BaseModel):

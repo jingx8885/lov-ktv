@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Literal, TypedDict
 
-RoomAction = Literal["enqueue", "bump", "skip", "play", "mix"]
+RoomAction = Literal[
+    "enqueue", "bump", "skip", "play", "mix", "remove", "move", "shuffle"
+]
 
 
 class QueueItem(TypedDict, total=False):
@@ -29,6 +31,7 @@ class RoomSnapshot(TypedDict, total=False):
     lyric_mode: str
     lyric_size: int
     display_mode: str
+    key_shift: int
     paused: int
     mic_on: bool
     mic_peer: str

@@ -8,6 +8,7 @@ import { state } from "../../../state.js";
 import { showToast } from "../../../ui/js/toast.js";
 import { closeOverlay } from "../../../ui/js/overlays.js";
 import { nativeMicState, setNativeGain } from "../../../platform.js";
+import { paintKey } from "../../../desk/js/party.js";
 
 const DISPLAY_MODE_KEY = "lovktv.phone.displayMode";
 let playerFullscreenFallback = false;
@@ -288,6 +289,7 @@ export function paintMix(room) {
   if (!room || !hostVol || !hostVolVal || !hostVolLabel || !micGain || !micGainVal || mixEditing()) return;
   paintLyricMode(room.lyric_mode, room.now_playing && room.now_playing.language);
   paintLyricSize(room.lyric_size);
+  paintKey(room.key_shift);
   paintDisplayMode(localDisplayMode());
   paintPaused(!!room.paused);
   const vol = room.host_volume != null ? room.host_volume : room.volume != null ? room.volume : 80;

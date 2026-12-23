@@ -29,6 +29,8 @@ class RoomCommand:
     lyric_mode: str | None = None
     lyric_size: int | None = None
     display_mode: str | None = None
+    key_shift: int | None = None
+    before_id: str = ""
     paused: bool | None = None
 
     @classmethod
@@ -60,6 +62,8 @@ class RoomCommand:
             display_mode=str(data["display_mode"])
             if data.get("display_mode") is not None
             else None,
+            key_shift=data.get("key_shift"),
+            before_id=str(data.get("before") or ""),
             paused=data.get("paused"),
         )
 
@@ -81,6 +85,12 @@ class RoomService:
             return self.repository.bump(room, command.item_id)
         if command.action == "skip":
             return self.repository.skip(room)
+        if command.action == "remove":
+            return self.repository.remove_queue_item(room, command.item_id)
+        if command.action == "move":
+            return self.repository.move(room, command.item_id, command.before_id)
+        if command.action == "shuffle":
+            return self.repository.shuffle(room)
         if command.action == "play":
             return self.repository.play_now(room, command.item_id, command.song_id)
         if command.action == "mix":
@@ -92,6 +102,7 @@ class RoomService:
                 lyric_mode=command.lyric_mode,
                 lyric_size=command.lyric_size,
                 display_mode=command.display_mode,
+                key_shift=command.key_shift,
                 paused=command.paused,
             )
         # The dataclass type narrows this, but keep a defensive error for

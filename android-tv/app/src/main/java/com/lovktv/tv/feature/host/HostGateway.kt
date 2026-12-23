@@ -15,6 +15,11 @@ sealed class ApiKind {
     data class RoomSkip(val code: String) : ApiKind()
     data class RoomPlay(val code: String) : ApiKind()
     data class RoomMix(val code: String) : ApiKind()
+    data class RoomRemove(val code: String) : ApiKind()
+    data class RoomMove(val code: String) : ApiKind()
+    data class RoomShuffle(val code: String) : ApiKind()
+    data class RoomReact(val code: String) : ApiKind()
+    data class RoomHistory(val code: String) : ApiKind()
     data class Media(val songId: String, val name: String) : ApiKind()
     data object Proxy : ApiKind()
     data object Static : ApiKind()
@@ -143,7 +148,9 @@ object HostGateway {
         if (clean == "/api/rooms" && verb == "POST") return ApiKind.RoomCreate
         val room = Regex("^/api/rooms/([A-Za-z0-9]+)$").matchEntire(clean)
         if (room != null && verb == "GET") return ApiKind.RoomGet(room.groupValues[1].uppercase())
-        val action = Regex("^/api/rooms/([A-Za-z0-9]+)/(queue|bump|skip|play|mix)$").matchEntire(clean)
+        val history = Regex("^/api/rooms/([A-Za-z0-9]+)/history$").matchEntire(clean)
+        if (history != null && verb == "GET") return ApiKind.RoomHistory(history.groupValues[1].uppercase())
+        val action = Regex("^/api/rooms/([A-Za-z0-9]+)/(queue|bump|skip|play|mix|remove|move|shuffle|react)$").matchEntire(clean)
         if (action != null && verb == "POST") {
             val code = action.groupValues[1].uppercase()
             return when (action.groupValues[2]) {
@@ -151,6 +158,10 @@ object HostGateway {
                 "bump" -> ApiKind.RoomBump(code)
                 "skip" -> ApiKind.RoomSkip(code)
                 "play" -> ApiKind.RoomPlay(code)
+                "remove" -> ApiKind.RoomRemove(code)
+                "move" -> ApiKind.RoomMove(code)
+                "shuffle" -> ApiKind.RoomShuffle(code)
+                "react" -> ApiKind.RoomReact(code)
                 else -> ApiKind.RoomMix(code)
             }
         }

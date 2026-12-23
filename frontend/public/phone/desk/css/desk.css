@@ -36,7 +36,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "card primary"
-    "tools size";
+    "tools size"
+    "party party";
   align-items: center;
   gap: 10px 8px;
   margin-top: 0;
@@ -153,7 +154,8 @@
   cursor: pointer;
   transition: background .15s ease, color .15s ease;
 }
-.now-secondary .now-act { flex: 1 1 0; }
+/* 375 宽的屏上，11px 的内边距会把两个字的标签截成一个字。 */
+.now-secondary .now-act { flex: 1 1 0; padding-right: 7px; padding-left: 7px; }
 .now-act svg { width: 15px; height: 15px; fill: currentColor; flex: 0 0 15px; }
 .now-act em,
 .now-act span {
@@ -236,6 +238,102 @@
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+/* 第三行：左边调性，右边给电视的反应。 */
+.now-party {
+  grid-area: party;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+.now-bar.is-idle .now-party { display: none; }
+.key-step {
+  display: flex;
+  flex: 0 0 auto;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .06);
+  overflow: hidden;
+}
+.key-btn,
+.key-val,
+.react-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.key-btn { width: 38px; font-size: 20px; }
+.key-btn:active,
+.key-val:active { background: rgba(255, 255, 255, .12); }
+.key-btn:disabled { opacity: .28; cursor: default; }
+.key-val { min-width: 48px; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.key-val.on { color: var(--accent); }
+.react-bar { display: flex; }
+.react-btn { width: 38px; height: 40px; font-size: 21px; }
+.react-btn.is-sent { animation: react-pop .34s ease-out; }
+@keyframes react-pop {
+  40% { transform: translateY(-8px) scale(1.35); }
+}
+.queue-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  margin: -4px 4px 6px 16px;
+}
+.queue-tools[hidden],
+.desk-sheet:not(.shows-queue) .queue-tools { display: none; }
+.queue-shuffle {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.queue-grip {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 44px;
+  margin-left: -10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.queue-grip svg { display: block; width: 20px; height: 20px; margin: 0 auto; fill: currentColor; }
+#queue .desk-row { transition: transform .16s ease; }
+#queue .desk-row.is-dragging {
+  position: relative;
+  z-index: 2;
+  border-radius: var(--r-s);
+  background: var(--surface-3);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+  transition: none;
+}
+.desk-sung { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.desk-sung .seg { flex: 0 0 auto; margin-top: 0; }
+.desk-sung .inset-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 480px) {
+  /* 等待中的行多了拖柄和移除，「唱这首」收成图标，把宽度留给歌名。 */
+  #queue [data-waiting] .queue-action { flex: 0 0 40px; min-width: 0; padding: 0; }
+  #queue [data-waiting] .queue-action span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-btn.is-sent { animation: none; }
+  #queue .desk-row { transition: none; }
 }
 .now-mix { padding: 0 2px 4px; }
 /* 歌词显示是听歌页的偏好，手机首屏不放。 */
@@ -831,6 +929,7 @@ body.phone .page-desk > .lyric-seg { display: none; }
     font-size: 19px;
   }
 
+  .page-desk .now-party { flex: 1 1 100%; margin-top: -10px; }
   .page-desk .now-tools {
     grid-template-columns: repeat(5, min56px) min120px max-content;
     grid-template-columns: repeat(5, minmax(56px, 1fr)) minmax(120px, 1.5fr) max-content;

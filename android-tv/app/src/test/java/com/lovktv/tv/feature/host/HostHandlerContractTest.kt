@@ -27,5 +27,12 @@ class HostHandlerContractTest {
         assertEquals(ApiKind.Host, HostGateway.classify("/api/host"))
         assertEquals(ApiKind.Static, HostGateway.classify("/tv.html"))
         assertEquals(ApiKind.Proxy, HostGateway.classify("/api/apps"))
+        // The box owns the LAN room, so none of its commands may leak to the cloud.
+        assertEquals(ApiKind.RoomRemove("AB12"), HostGateway.classify("/api/rooms/ab12/remove", "POST"))
+        assertEquals(ApiKind.RoomMove("AB12"), HostGateway.classify("/api/rooms/ab12/move", "POST"))
+        assertEquals(ApiKind.RoomShuffle("AB12"), HostGateway.classify("/api/rooms/ab12/shuffle", "POST"))
+        assertEquals(ApiKind.RoomReact("AB12"), HostGateway.classify("/api/rooms/ab12/react", "POST"))
+        assertEquals(ApiKind.RoomHistory("AB12"), HostGateway.classify("/api/rooms/ab12/history"))
+        assertEquals(ApiKind.Proxy, HostGateway.classify("/api/charts/hot"))
     }
 }

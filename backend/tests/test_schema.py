@@ -10,6 +10,7 @@ def test_schema_covers_current_tables():
         "remote_reports",
         "songs",
         "rooms",
+        "room_history",
         "queue",
         "users",
         "sessions",
@@ -56,7 +57,12 @@ def test_schema_covers_current_tables():
         "lan_mic_port",
         "lan_mic_sample_rate",
         "lan_seen_at",
+        "key_shift",
+        "stage_item",
+        "stage_song",
+        "stage_at",
     )
+    assert TABLES["room_history"] == ("id", "room", "song_id", "created_at")
     assert TABLES["queue"] == ("id", "room", "song_id", "position", "created_at")
     assert TABLES["users"] == (
         "id",

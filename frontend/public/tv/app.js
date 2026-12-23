@@ -19,6 +19,8 @@ import {
 } from "./playback/js/runtime/tick.js";
 import { disposePaint, startPaint } from "./playback/js/lyric/paint.js";
 import { bindRemote, skipSong, toggleVocal, paintSettings } from "./playback/js/remote/controls.js";
+import { onRoomEvent } from "./playback/js/room/state.js";
+import { bindHud, floatReaction } from "./stage/js/hud.js";
 import { api, installApi } from "./api.js";
 import { installPlatform } from "./platform.js";
 import { stopKeepAlive } from "./audio/js/keepalive.js";
@@ -109,6 +111,8 @@ export function mount(root, deps = {}) {
   listen(must("karaoke"), "ended", onEnded);
   const unbindRemote = bindRemote() || (() => {});
   cleanups.push(unbindRemote);
+  cleanups.push(bindHud());
+  cleanups.push(onRoomEvent((msg) => floatReaction(msg.kind)));
 
   const tickTimer = setInterval(tick, 1500);
   bootAuth()

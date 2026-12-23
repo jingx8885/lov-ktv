@@ -4,7 +4,7 @@ type PhonePage = "search" | "desk" | "player";
 type PlayOrder = "seq" | "shuffle";
 type LyricMode = "ja" | "zh" | "roma" | "all";
 type DisplayMode = "lyrics" | "mv";
-type RoomAction = "enqueue" | "bump" | "skip" | "play" | "mix";
+type RoomAction = "enqueue" | "bump" | "skip" | "play" | "mix" | "remove" | "move" | "shuffle";
 type LearnMode = "quiz" | "tap" | "echo";
 type LearnQuestionKind = "meaning" | "word" | "listen";
 
@@ -72,6 +72,7 @@ interface Room {
   lyric_mode?: LyricMode | string;
   lyric_size?: number;
   display_mode?: DisplayMode | string;
+  key_shift?: number;
   paused?: boolean | number;
   lan_origin?: string;
   lan_mic_port?: number;
@@ -91,6 +92,8 @@ interface RoomCommand {
   lyric_mode?: LyricMode | string;
   lyric_size?: number;
   display_mode?: DisplayMode | string;
+  key_shift?: number;
+  before?: string;
   paused?: boolean | number | string;
 }
 

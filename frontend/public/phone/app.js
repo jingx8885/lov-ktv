@@ -10,7 +10,9 @@ import { bindNav, showPage } from "./nav/js/pages.js";
 import { bindSearch, paintSearchHits } from "./search/js/hits.js";
 import { bindLibrary, loadSongs } from "./desk/js/library.js";
 import { bindDeskLyrics, paintDeskLyrics } from "./desk/js/lyrics.js";
-import { loadRoom } from "./desk/js/queue.js";
+import { bindQueueTools, loadRoom } from "./desk/js/queue.js";
+import { bindParty, paintKey } from "./desk/js/party.js";
+import { bindSung, loadSung } from "./desk/js/sung.js";
 import { bindJoin, paintBindBtns } from "./room/js/room/join.js";
 import { bindMix, paintVocalMix, paintLyricMode, paintDisplayMode } from "./room/js/room/mix.js";
 import { bindRoomRtc } from "./room/js/room/rtc.js";
@@ -84,6 +86,7 @@ export function mount(root, deps = {}) {
           : t("phone.desk.libPh");
     loadWho();
     loadRoom();
+    if (!must("sungPane").hidden) loadSung();
     paintDeskLyrics();
     loadSongs();
     if (!must("page-search").hidden) {
@@ -122,6 +125,10 @@ export function mount(root, deps = {}) {
   bindNav();
   bindSearch();
   bindLibrary();
+  bindQueueTools();
+  bindSung();
+  bindParty();
+  paintKey(0);
   bindDeskLyrics();
   bindJoin();
   bindMix();

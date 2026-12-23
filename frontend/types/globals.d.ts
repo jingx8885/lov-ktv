@@ -6,6 +6,8 @@ interface BandsHook {
   time?: Uint8Array;
   source?: MediaElementAudioSourceNode;
   gain?: GainNode;
+  /** Owned by shared/audio/js/pitch. */
+  pitch?: { key: number; routed: boolean; unit: { node: AudioNode; set(semitones: number): void } | null };
 }
 
 interface BandsDrawFrame {

@@ -3,6 +3,7 @@ import { fetchJson } from "../../../shared/ui/js/http.js";
 import { lanOrigin, roomUrl } from "../../origin.js";
 import { t } from "../../../shared/i18n/js/i18n.js";
 import { STATUS } from "../../../shared/ui/js/status.js";
+import { loadSung } from "./sung.js";
 import { api } from "../../api.js";
 import { state, LIB_LETTERS } from "../../state.js";
 import { ICO } from "../../ui/js/icons.js";
@@ -18,15 +19,18 @@ function nearBottom(el) {
 }
 
 export function showDeskPane(name) {
-  const pane = name === "lib" || name === "lyrics" ? name : "queue";
+  const pane = name === "lib" || name === "lyrics" || name === "sung" ? name : "queue";
   $("queue").hidden = pane !== "queue";
+  $("queue").parentElement.classList.toggle("shows-queue", pane === "queue");
   $("libPane").hidden = pane !== "lib";
+  $("sungPane").hidden = pane !== "sung";
   const lyricsPane = $("deskLyrics");
   if (lyricsPane) lyricsPane.hidden = pane !== "lyrics";
   document.querySelectorAll("[data-desk]").forEach((btn) => {
     btn.classList.toggle("on", btn.dataset.desk === pane);
   });
   if (pane === "lib") loadSongs();
+  if (pane === "sung") loadSung();
   if (pane === "lyrics") {
     api.paintDeskLyrics();
     // 还没载入过播放器时先引导一次，拿到当前歌再重画。
@@ -64,11 +68,31 @@ export function paintQueuedSongs(room) {
   if (room) {
     queuedIds = new Set((room.queue || []).map((item) => String((item && item.song_id) || "")).filter(Boolean));
   }
-  const root = $("songs");
-  if (!root) return;
-  root.querySelectorAll("[data-queue]").forEach((btn) => {
+  document.querySelectorAll("#songs [data-queue], #sungList [data-queue]").forEach((el) => {
+    const btn = /** @type {HTMLElement} */ (el);
     btn.classList.toggle("on", queuedIds.has(String(btn.dataset.queue || "")));
   });
+}
+
+/** Add one catalog song to the room, whichever list it was tapped in. */
+export async function queueSong(songId, btn) {
+  const code = $("room").value.trim();
+  if (api.needTvOrRoom && api.needTvOrRoom()) return;
+  btn.disabled = true;
+  const { ok, status, data } = await fetchJson(roomUrl(`/api/rooms/${code}/queue`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ song_id: songId })
+  });
+  btn.disabled = false;
+  if (!ok) {
+    if (status === 402) handlePointError(status, data.detail);
+    else showToast(lanOrigin() ? t("phone.room.lanFail") : data.detail || t("phone.desk.cantQueue"));
+    loadSongs(false);
+    return;
+  }
+  paintQueuedSongs(data);
+  api.loadRoom({ room: data });
 }
 
 function songRow(song) {
@@ -252,25 +276,9 @@ function bindSongActions() {
     .forEach((btn) => {
       if (btn.dataset.bound === "1") return;
       btn.dataset.bound = "1";
-      btn.onclick = async (event) => {
+      btn.onclick = (event) => {
         event.stopPropagation();
-        const code = $("room").value.trim();
-        if (api.needTvOrRoom && api.needTvOrRoom()) return;
-        btn.disabled = true;
-        const { ok, status, data } = await fetchJson(roomUrl(`/api/rooms/${code}/queue`), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ song_id: btn.dataset.queue })
-        });
-        btn.disabled = false;
-        if (!ok) {
-          if (status === 402) handlePointError(status, data.detail);
-          else showToast(lanOrigin() ? t("phone.room.lanFail") : data.detail || t("phone.desk.cantQueue"));
-          loadSongs(false);
-          return;
-        }
-        paintQueuedSongs(data);
-        api.loadRoom({ room: data });
+        queueSong(btn.dataset.queue, btn);
       };
     });
   $("songs")

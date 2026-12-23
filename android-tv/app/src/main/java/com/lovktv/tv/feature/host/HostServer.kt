@@ -71,7 +71,8 @@ class HostServer(
     }
     private val api = HostApiHandler(cache, localRoom, puller, apiHttp, http,
         processOrigin = { this.processOrigin }, lanOrigin = { HostRuntime.lanOrigin },
-        rememberCode = { rememberCode(it) }, broadcast = { code, json -> webSockets.broadcastAsync(code, json) })
+        rememberCode = { rememberCode(it) }, broadcast = { code, json -> webSockets.broadcastAsync(code, json) },
+        react = { code, kind -> webSockets.reactAsync(code, kind) })
     private val media = MediaRequestHandler(cache, apiHttp, { this.processOrigin }, puller::hint, api::proxy)
     private val assetsHandler = StaticAssetHandler(assets, assetRev)
     private val roomSync = Executors.newSingleThreadScheduledExecutor { runnable -> Thread(runnable, "lovktv-room").apply { isDaemon = true } }

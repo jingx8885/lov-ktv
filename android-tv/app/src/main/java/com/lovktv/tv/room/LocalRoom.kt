@@ -39,6 +39,9 @@ data class RoomSnap(
     val nowIndex: Int = 0,
     val paused: Boolean = false,
     val queue: List<QueueItem> = emptyList(),
+    val keyShift: Int = 0,
+    /** When the current song took the stage. Local bookkeeping, never sent. */
+    val stageAt: Long = 0,
 ) {
     val nowPlaying: QueueItem?
         get() = queue.getOrNull(nowIndex)
@@ -52,6 +55,7 @@ data class RoomSnap(
             .put("mic_gain", micGain)
             .put("now_index", nowIndex)
             .put("paused", paused)
+            .put("key_shift", keyShift)
             .put("queue", JSONArray(queue.map { it.toJson() }))
             .put("now_playing", now?.toJson() ?: JSONObject.NULL)
             .put("mic_on", false)
@@ -61,10 +65,14 @@ data class RoomSnap(
     }
 }
 
+private data class Sung(val item: QueueItem, val at: Long)
+
 class LocalRoom(
+    private val now: () -> Long = System::currentTimeMillis,
     private val songLookup: (String) -> CachedSong?,
 ) {
     private val rooms = LinkedHashMap<String, RoomSnap>()
+    private val sung = HashMap<String, ArrayDeque<Sung>>()
 
     @Synchronized
     fun ensure(code: String?): RoomSnap {
@@ -112,8 +120,7 @@ class LocalRoom(
         )
         val queue = room.queue + item
         val playing = room.nowPlaying != null
-        val next = room.copy(queue = queue, nowIndex = if (playing) room.nowIndex else queue.lastIndex)
-        rooms[room.code] = next
+        settle(room, room.copy(queue = queue, nowIndex = if (playing) room.nowIndex else queue.lastIndex))
         return snapshot(room.code)
     }
 
@@ -139,8 +146,72 @@ class LocalRoom(
             cur >= queue.size -> 0
             else -> cur
         }
-        val next = room.copy(queue = queue, nowIndex = nxt, paused = false)
-        rooms[room.code] = next
+        return settle(room, room.copy(queue = queue, nowIndex = nxt, paused = false))
+    }
+
+    /** Mirrors the process server: only removing the song on stage lifts a pause. */
+    @Synchronized
+    fun remove(code: String, itemId: String): RoomSnap {
+        val room = ensure(code)
+        val idx = room.queue.indexOfFirst { it.id == itemId }
+        if (idx < 0) return room
+        if (idx == room.nowIndex) return skip(code)
+        val queue = room.queue.filterIndexed { index, _ -> index != idx }
+        val nowIndex = if (idx < room.nowIndex) room.nowIndex - 1 else room.nowIndex
+        return settle(room, room.copy(queue = queue, nowIndex = nowIndex))
+    }
+
+    /** Put one pick in front of another; a blank [beforeId] means last. */
+    @Synchronized
+    fun move(code: String, itemId: String, beforeId: String = ""): RoomSnap {
+        val room = ensure(code)
+        val playing = room.nowPlaying?.id
+        val item = room.queue.firstOrNull { it.id == itemId }
+        val known = beforeId.isBlank() || room.queue.any { it.id == beforeId }
+        if (item == null || !known || itemId == playing || itemId == beforeId) return room
+        val items = room.queue.filter { it.id != itemId }.toMutableList()
+        val at = items.indexOfFirst { it.id == beforeId }.takeIf { it >= 0 } ?: items.size
+        items.add(at, item)
+        val nowIndex = items.indexOfFirst { it.id == playing }.takeIf { it >= 0 } ?: room.nowIndex
+        return settle(room, room.copy(queue = items, nowIndex = nowIndex))
+    }
+
+    /** Shuffle what is still waiting; the song on stage stays put. */
+    @Synchronized
+    fun shuffle(code: String): RoomSnap {
+        val room = ensure(code)
+        val head = room.nowIndex + 1
+        return settle(room, room.copy(queue = room.queue.take(head) + room.queue.drop(head).shuffled()))
+    }
+
+    /** Songs this room has sung, newest first, one row per song. */
+    @Synchronized
+    fun historyJson(code: String): String {
+        val rows = sung[code.trim().uppercase()].orEmpty().groupBy { it.item.songId }.values
+            .sortedByDescending { plays -> plays.maxOf { it.at } }
+        val songs = rows.map { plays ->
+            refreshItem(plays.last().item).toJson().put("times", plays.size).put("last_at", plays.maxOf { it.at })
+        }
+        return JSONObject().put("songs", JSONArray(songs)).toString()
+    }
+
+    /**
+     * Store a room change. When it puts a different song on stage, the one that
+     * left is recorded if it was really sung, and the key returns to original.
+     */
+    private fun settle(before: RoomSnap, after: RoomSnap): RoomSnap {
+        val left = before.nowPlaying
+        var next = after
+        if (left?.id != after.nowPlaying?.id) {
+            val at = now()
+            if (left != null && before.stageAt > 0 && at - before.stageAt >= SUNG_MIN_MS) {
+                val plays = sung.getOrPut(before.code) { ArrayDeque() }
+                plays.addLast(Sung(left, at))
+                while (plays.size > MAX_SUNG) plays.removeFirst()
+            }
+            next = after.copy(keyShift = 0, stageAt = at)
+        }
+        rooms[next.code] = next
         return next
     }
 
@@ -159,9 +230,7 @@ class LocalRoom(
         }
         val idx = room.queue.indexOfFirst { it.id == id }
         if (idx < 0) return room
-        val next = room.copy(nowIndex = idx, paused = false)
-        rooms[room.code] = next
-        return next
+        return settle(room, room.copy(nowIndex = idx, paused = false))
     }
 
     @Synchronized
@@ -178,13 +247,14 @@ class LocalRoom(
     }
 
     @Synchronized
-    fun setMix(code: String, vocalMix: Double? = null, volume: Int? = null, micGain: Int? = null, paused: Boolean? = null): RoomSnap {
+    fun setMix(code: String, vocalMix: Double? = null, volume: Int? = null, micGain: Int? = null, paused: Boolean? = null, keyShift: Int? = null): RoomSnap {
         val room = ensure(code)
         val next = room.copy(
             vocalMix = vocalMix?.let { max(0.0, min(1.0, it)) } ?: room.vocalMix,
             volume = volume?.let { max(0, min(100, it)) } ?: room.volume,
             micGain = micGain?.let { max(0, min(100, it)) } ?: room.micGain,
             paused = paused ?: room.paused,
+            keyShift = keyShift?.coerceIn(-KEY_SHIFT_MAX, KEY_SHIFT_MAX) ?: room.keyShift,
         )
         rooms[room.code] = next
         return next
@@ -206,6 +276,8 @@ class LocalRoom(
             nowIndex = if (queue.isEmpty()) 0 else nowIndex.coerceAtMost(queue.lastIndex),
             paused = jsonFlag(obj, "paused") ?: false,
             queue = queue,
+            keyShift = obj.optInt("key_shift", 0).coerceIn(-KEY_SHIFT_MAX, KEY_SHIFT_MAX),
+            stageAt = now(),
         )
         rooms[code] = snap
         return snap
@@ -268,6 +340,13 @@ class LocalRoom(
                 )
             }
         }
+    }
+
+    companion object {
+        /** Both match the process server's room contract. */
+        const val KEY_SHIFT_MAX = 6
+        const val SUNG_MIN_MS = 60_000L
+        private const val MAX_SUNG = 200
     }
 
     private fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(12)

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/shared/ui/css/base.css" />
   <link rel="stylesheet" href="/shared/lyrics/css/lyrics.css" />
   <link rel="stylesheet" href="/tv/stage/css/stage.css" />
+  <link rel="stylesheet" href="/tv/stage/css/hud.css" />
   <link rel="stylesheet" href="/tv/lyrics/css/lyrics.css" />
   <link rel="stylesheet" href="/tv/gates/css/gates.css" />
 </head>
@@ -33,6 +34,9 @@
       <span class="qr-cap" data-i18n="tv.appScan">扫码下载手机 App</span>
     </a>
   </div>
+  <div class="reactions" id="reactions" aria-hidden="true"></div>
+  <div class="tv-hud" id="tvHud" role="status" hidden></div>
+  <div class="next-up" id="nextUp" hidden></div>
   <div class="tv-sheet" id="tvSheet" data-mount="tv-settings" hidden>
     <button type="button" class="overlay-backdrop" id="tvSheetBack" tabindex="-1" data-i18n-aria="common.close"></button>
     <div class="tv-sheet-card" role="dialog" aria-modal="true" aria-labelledby="tvSheetTitle">
@@ -45,6 +49,10 @@
         <button class="tv-menu-item" id="tvVocal" type="button" data-tv-menu role="menuitem">
           <span class="tv-menu-label" data-i18n="tv.vocalLabel">人声</span>
           <span class="tv-menu-value" id="tvVocalValue" data-i18n="tv.toggle">原唱/伴唱</span>
+        </button>
+        <button class="tv-menu-item" id="tvKey" type="button" data-tv-menu role="menuitem">
+          <span class="tv-menu-label" data-i18n="common.key">调性</span>
+          <span class="tv-menu-value" id="tvKeyValue">‹ 原调 ›</span>
         </button>
         <button class="tv-menu-item" id="tvLyricSize" type="button" data-tv-menu role="menuitem">
           <span class="tv-menu-label" data-i18n="tv.lyricSize">字幕大小</span>
@@ -59,7 +67,7 @@
           <span class="tv-menu-value" id="tvUpdateValue"></span>
         </button>
       </div>
-      <p class="tv-sheet-hint" data-i18n="tv.settingsNav">上下选择 · 左右调字号 · 返回关闭</p>
+      <p class="tv-sheet-hint" data-i18n="tv.settingsNav">上下选择 · 左右调节 · 返回关闭</p>
       <p class="tv-sheet-hint" id="tvVersion" hidden></p>
     </div>
   </div>

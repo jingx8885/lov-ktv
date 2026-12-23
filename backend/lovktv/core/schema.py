@@ -30,7 +30,12 @@ TABLES: dict[str, tuple[str, ...]] = {
         "lan_mic_port",
         "lan_mic_sample_rate",
         "lan_seen_at",
+        "key_shift",
+        "stage_item",
+        "stage_song",
+        "stage_at",
     ),
+    "room_history": ("id", "room", "song_id", "created_at"),
     "queue": ("id", "room", "song_id", "position", "created_at"),
     "users": (
         "id",
@@ -74,7 +79,7 @@ TABLES: dict[str, tuple[str, ...]] = {
 
 SONG_FIELDS = frozenset(TABLES["songs"]) - {"id", "created_at"}
 ROOM_FIELDS = frozenset(
-    {"vocal_mix", "volume", "mic_gain", "lyric_mode", "lyric_size", "display_mode", "now_index", "paused"}
+    {"vocal_mix", "volume", "mic_gain", "lyric_mode", "lyric_size", "display_mode", "now_index", "paused", "key_shift"}
 )
 
 # Epoch milliseconds overflow 32-bit INTEGER on Postgres.
@@ -105,8 +110,20 @@ CREATE TABLE IF NOT EXISTS rooms (
   lan_origin TEXT NOT NULL DEFAULT '',
   lan_mic_port INTEGER NOT NULL DEFAULT 0,
   lan_mic_sample_rate INTEGER NOT NULL DEFAULT 48000,
-  lan_seen_at INTEGER NOT NULL DEFAULT 0
+  lan_seen_at INTEGER NOT NULL DEFAULT 0,
+  key_shift INTEGER NOT NULL DEFAULT 0,
+  stage_item TEXT NOT NULL DEFAULT '',
+  stage_song TEXT NOT NULL DEFAULT '',
+  stage_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS room_history (
+  id TEXT PRIMARY KEY,
+  room TEXT NOT NULL,
+  song_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS room_history_room ON room_history (room, created_at);
+CREATE INDEX IF NOT EXISTS room_history_song ON room_history (song_id, created_at);
 CREATE TABLE IF NOT EXISTS queue (
   id TEXT PRIMARY KEY,
   room TEXT NOT NULL,
@@ -351,8 +368,20 @@ CREATE TABLE IF NOT EXISTS rooms (
   lan_origin TEXT NOT NULL DEFAULT '',
   lan_mic_port INTEGER NOT NULL DEFAULT 0,
   lan_mic_sample_rate INTEGER NOT NULL DEFAULT 48000,
-  lan_seen_at BIGINT NOT NULL DEFAULT 0
+  lan_seen_at BIGINT NOT NULL DEFAULT 0,
+  key_shift INTEGER NOT NULL DEFAULT 0,
+  stage_item TEXT NOT NULL DEFAULT '',
+  stage_song TEXT NOT NULL DEFAULT '',
+  stage_at BIGINT NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS room_history (
+  id TEXT PRIMARY KEY,
+  room TEXT NOT NULL,
+  song_id TEXT NOT NULL,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS room_history_room ON room_history (room, created_at);
+CREATE INDEX IF NOT EXISTS room_history_song ON room_history (song_id, created_at);
 CREATE TABLE IF NOT EXISTS queue (
   id TEXT PRIMARY KEY,
   room TEXT NOT NULL,
@@ -581,6 +610,10 @@ ROOM_MIGRATIONS = (
     ("lan_mic_port", "INTEGER NOT NULL DEFAULT 0"),
     ("lan_mic_sample_rate", "INTEGER NOT NULL DEFAULT 48000"),
     ("lan_seen_at", "BIGINT NOT NULL DEFAULT 0"),
+    ("key_shift", "INTEGER NOT NULL DEFAULT 0"),
+    ("stage_item", "TEXT NOT NULL DEFAULT ''"),
+    ("stage_song", "TEXT NOT NULL DEFAULT ''"),
+    ("stage_at", "BIGINT NOT NULL DEFAULT 0"),
 )
 
 USER_MIGRATIONS = (

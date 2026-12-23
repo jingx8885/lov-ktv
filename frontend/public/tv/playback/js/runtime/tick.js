@@ -41,7 +41,7 @@ export function canPlay() {
 }
 
 export function srcHasSong(el, songId) {
-  const src = String((el && (el.getAttribute("src") || el.currentSrc || el.src)) || "");
+  const src = String((el && el.getAttribute("src")) || "");
   if (!songId || !src.includes(songId)) return false;
   const rev = mediaRevFor(songId);
   if (!rev) return true;
@@ -61,7 +61,7 @@ export function isMediaStalled(el) {
 
 export function wantsResume(el) {
   if (!el) return false;
-  if (!el.getAttribute("src") && !el.currentSrc) return true;
+  if (!el.getAttribute("src")) return true;
   if (el.error) return true;
   if (!el.paused) return false;
   if (songReallyEnded(el)) return false;
@@ -220,8 +220,12 @@ export function stopPlayback() {
 export async function tick() {
   const code = roomCode() || (state.room && state.room.code);
   if (!code) return;
+  const before = state.room;
   /** @type {{ ok: boolean, data: Room }} */
   const roomHit = await fetchRoomSnapshot(code);
+  // The socket or a command moved the room on while this was in flight, so
+  // the reply may be the older of the two. The next tick settles it.
+  if (roomWsLive() && state.room !== before) return;
   if (roomHit.ok && roomHit.data && roomHit.data.code) {
     await applyRoom(roomHit.data);
     return;

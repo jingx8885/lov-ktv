@@ -4,6 +4,32 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+ROOM_ACTIONS = frozenset(
+    {"enqueue", "bump", "skip", "play", "mix", "remove", "move", "shuffle"}
+)
+
+# Semitones either side of the recording. Past this a time-domain shifter
+# starts to sound like an effect rather than the same singer in another key.
+KEY_SHIFT_MAX = 6
+
+# What a phone can throw at the TV. The wire carries the name, never markup.
+REACTIONS = frozenset({"clap", "heart", "fire", "laugh", "rose"})
+
+
+def normalize_key_shift(value: Any) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return max(-KEY_SHIFT_MAX, min(KEY_SHIFT_MAX, n))
+
+
+def normalize_reaction(value: Any) -> str:
+    kind = str(value or "").strip().lower()
+    if kind not in REACTIONS:
+        raise ValueError("未知命令")
+    return kind
+
 
 def normalize_room_code(value: Any) -> str:
     code = str(value or "").strip().upper()
@@ -30,14 +56,22 @@ def normalize_command(
     action: Any, payload: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     name = str(action or "").strip().lower()
-    if name not in {"enqueue", "bump", "skip", "play", "mix"}:
+    if name not in ROOM_ACTIONS:
         raise ValueError(f"未知房间命令：{name or '空'}")
     data = dict(payload or {})
     result: dict[str, Any] = {"action": name}
-    for key in ("song_id", "id", "item_id"):
+    for key in ("song_id", "id", "item_id", "before"):
         if data.get(key) is not None:
             result[key] = str(data[key])
-    for key in ("vocal_mix", "volume", "mic_gain", "lyric_mode", "lyric_size", "display_mode"):
+    for key in (
+        "vocal_mix",
+        "volume",
+        "mic_gain",
+        "lyric_mode",
+        "lyric_size",
+        "display_mode",
+        "key_shift",
+    ):
         if data.get(key) is not None:
             result[key] = data[key]
     if "paused" in data:

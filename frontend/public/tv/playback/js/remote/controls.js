@@ -11,10 +11,12 @@ import {
   stopNativeMtv
 } from "../../../platform.js";
 import { roomCode } from "../../../auth/js/login.js";
+import { chooseKey, stageKey } from "../../../audio/js/key.js";
 import { unlockAudio } from "../../../audio/js/unlock.js";
 import { applyMix, activeTrackName, trackFallbackActive, clearTrackFallback } from "../media/mix.js";
 import { startPlayback, stopPlayback, pauseAudio, tick, wantsResume } from "../runtime/tick.js";
 import { applyLyricSize, lyricSizeLabel, nudgeLyricSize } from "../lyric/size.js";
+import { clampKey, keyLabel } from "../../../../shared/ui/js/key.js";
 
 function currentCode() {
   return roomCode() || (state.room && state.room.code) || "";
@@ -68,6 +70,10 @@ function activateSettings() {
 function nudgeFocusedSetting(delta) {
   const items = settingsItems();
   const item = items[settingsIndex] || items[0];
+  if (item && item.id === "tvKey") {
+    nudgeKey(delta);
+    return;
+  }
   if (!item || item.id !== "tvLyricSize") return;
   const next = nudgeLyricSize(delta);
   paintSettings();
@@ -175,6 +181,22 @@ export async function setPaused(paused) {
   applyPaused();
 }
 
+/** Change the singer's key; 0 goes back to the recording. */
+export async function nudgeKey(delta) {
+  if (!state.room || !state.room.now_playing) return;
+  const current = stageKey();
+  const next = delta ? clampKey(current + Number(delta)) : 0;
+  if (next === current) return;
+  // Apply before the round trip: singers tune by ear, one press at a time.
+  const saved = chooseKey(next);
+  applyMix();
+  paintSettings();
+  const room = await saved;
+  if (room) state.room = /** @type {Room} */ (room);
+  applyMix();
+  paintSettings();
+}
+
 export async function togglePaused() {
   if (!state.room || !state.room.now_playing) {
     startIfNeeded();
@@ -218,6 +240,8 @@ export function paintSettings() {
   }
   const sizeValue = $("tvLyricSizeValue");
   if (sizeValue) sizeValue.textContent = lyricSizeLabel();
+  const keyValue = $("tvKeyValue");
+  if (keyValue) keyValue.textContent = `‹ ${keyLabel(stageKey())} ›`;
   const setup = $("tvSetup");
   if (setup) {
     const native = nativeSetupAvailable();
@@ -375,6 +399,7 @@ export function bindRemote() {
   };
   if ($("tvSkip")) $("tvSkip").onclick = () => skipSong();
   if ($("tvVocal")) $("tvVocal").onclick = () => toggleVocal();
+  if ($("tvKey")) $("tvKey").onclick = () => nudgeKey(0);
   if ($("tvLyricSize")) {
     $("tvLyricSize").onclick = () => {
       nudgeLyricSize(1);

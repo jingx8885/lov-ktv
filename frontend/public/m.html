@@ -156,6 +156,20 @@
               </button>
             </div>
           </div>
+          <div class="now-party">
+            <div class="key-step" role="group" data-i18n-aria="common.key">
+              <button class="key-btn" id="keyDown" type="button" data-i18n-aria="phone.desk.keyDown">−</button>
+              <button class="key-val" id="keyVal" type="button" aria-live="polite">原调</button>
+              <button class="key-btn" id="keyUp" type="button" data-i18n-aria="phone.desk.keyUp">+</button>
+            </div>
+            <div class="react-bar" role="group" data-i18n-aria="phone.react.label">
+              <button class="react-btn" type="button" data-react="clap" data-i18n-aria="phone.react.clap">👏</button>
+              <button class="react-btn" type="button" data-react="heart" data-i18n-aria="phone.react.heart">❤️</button>
+              <button class="react-btn" type="button" data-react="fire" data-i18n-aria="phone.react.fire">🔥</button>
+              <button class="react-btn" type="button" data-react="laugh" data-i18n-aria="phone.react.laugh">😆</button>
+              <button class="react-btn" type="button" data-react="rose" data-i18n-aria="phone.react.rose">🌹</button>
+            </div>
+          </div>
         </div>
         <button class="desk-login-cta" id="deskLoginCta" type="button" hidden>
           <span class="desk-login-icon" aria-hidden="true">
@@ -177,7 +191,7 @@
           <button type="button" class="seg-btn" data-lyric-mode="roma" data-i18n="phone.lyric.roma">罗马音</button>
           <button type="button" class="seg-btn" data-lyric-mode="all" data-i18n="phone.lyric.all">全部</button>
         </div>
-        <div class="desk-sheet">
+        <div class="desk-sheet shows-queue">
           <div class="seg" role="tablist">
             <button type="button" class="seg-btn on" data-desk="queue">
               <span data-i18n="phone.desk.queue">已点</span><em id="queueCount"></em>
@@ -185,7 +199,12 @@
             <button type="button" class="seg-btn" data-desk="lib">
               <span data-i18n="phone.desk.lib">曲库</span><em id="libCount"></em>
             </button>
+            <button type="button" class="seg-btn" data-desk="sung" data-i18n="phone.sung.title">唱过</button>
             <button type="button" class="seg-btn" data-desk="lyrics" data-i18n="phone.desk.lyrics">歌词</button>
+          </div>
+          <div class="queue-tools" id="queueTools" hidden>
+            <span class="tiny" id="queueWaiting"></span>
+            <button class="queue-shuffle" id="queueShuffle" type="button" data-i18n="phone.desk.shuffle">打乱顺序</button>
           </div>
           <div class="desk-pane inset-list" id="queue">
             <div class="empty-state">
@@ -229,6 +248,13 @@
               <nav class="lib-index" id="libIndex" data-i18n-aria="phone.desk.letters"></nav>
             </div>
             <div class="lib-pager" id="libPager"></div>
+          </div>
+          <div class="desk-pane desk-sung" id="sungPane" hidden>
+            <div class="seg seg-sm" role="tablist">
+              <button type="button" class="seg-btn on" data-sung="room" data-i18n="phone.sung.room">本房间</button>
+              <button type="button" class="seg-btn" data-sung="hot" data-i18n="phone.sung.hot">热唱榜</button>
+            </div>
+            <div class="inset-list" id="sungList"></div>
           </div>
           <div class="desk-pane desk-lyrics" id="deskLyrics" hidden>
             <div class="desk-lyrics-head">

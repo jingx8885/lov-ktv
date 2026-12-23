@@ -6,13 +6,55 @@ import { STATUS } from "../../../shared/ui/js/status.js";
 import { api } from "../../api.js";
 import { ICO, paintTopRoom } from "../../ui/js/icons.js";
 import { showToast } from "../../ui/js/toast.js";
+import { showActionSheet } from "../../ui/js/overlays.js";
 import { paintQueuedSongs, showDeskPane } from "./library.js";
+import { bindReorder, reordering } from "./reorder.js";
 import { songArtist, songTitle } from "../../../shared/ui/js/song.js";
 import { songArt } from "../../../shared/ui/js/art.js";
 import { fetchRoom, roomStamp } from "../../room/js/room/state.js";
 
 let lastLanFailAt = 0;
 let lastRoomStamp = "";
+
+/** Send one queue edit and repaint from the room it returns. */
+async function editQueue(action, body, done) {
+  const code = $("room").value.trim();
+  const { ok, data } = await fetchJson(roomUrl(`/api/rooms/${code}/${action}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {})
+  }).catch(() => ({ ok: false, data: {} }));
+  if (!ok || !data.code) showToast(data.detail || t("phone.desk.editFailed"));
+  else if (done) showToast(done);
+  await loadRoom(ok && data.code ? { room: data } : undefined);
+}
+
+export function bindQueueTools() {
+  $("queueShuffle").onclick = () => editQueue("shuffle", null, t("phone.desk.shuffled"));
+  bindReorder((id, before) => editQueue("move", { id, before }));
+}
+
+/** Repainting replaces the grip that arrow keys are being pressed on. */
+function keepGripFocus() {
+  const grip = document.activeElement && document.activeElement.closest("#queue [data-grip]");
+  const row = /** @type {HTMLElement | null} */ (grip && grip.closest("[data-waiting]"));
+  const id = row && row.dataset.waiting;
+  return () => {
+    if (!id) return;
+    const next = $("queue").querySelector(`[data-waiting="${CSS.escape(id)}"] [data-grip]`);
+    if (next) /** @type {HTMLElement} */ (next).focus({ preventScroll: true });
+  };
+}
+
+async function removeFromQueue(btn) {
+  const go = await showActionSheet({
+    title: t("phone.desk.removeTitle"),
+    message: btn.dataset.title,
+    confirm: t("phone.desk.remove"),
+    danger: true
+  });
+  if (go) editQueue("remove", { id: btn.dataset.remove }, t("phone.desk.removed"));
+}
 
 export async function loadRoom(opts) {
   const quiet = !!(opts && opts.quiet);
@@ -54,6 +96,7 @@ export async function loadRoom(opts) {
     return;
   }
   if (adoptLan(room)) return;
+  if (reordering()) return;
   paintQueuedSongs(room);
   const stamp = roomStamp(room);
   if (quiet && stamp === lastRoomStamp && $("queue").querySelector(".desk-row, .empty-state")) return;
@@ -80,14 +123,24 @@ export async function loadRoom(opts) {
             <span class="now-cover">${ICO.listen}</span>
             <div><b>${t("phone.desk.idle")}</b><p class="tiny">${t("phone.desk.idleHint")}</p></div>
           </div>`;
+  const waiting = room.queue.length - (now ? (room.now_index || 0) + 1 : 0);
+  $("queueTools").hidden = waiting < 2;
+  $("queueWaiting").textContent = t("phone.desk.waiting", { n: waiting });
+  const refocus = keepGripFocus();
   $("queue").innerHTML =
     room.queue
       .map((item, i) => {
         const playing = i === room.now_index;
         const ready = item.status === "ready";
         const canBump = !playing && i > (room.now_index || 0) + 1;
+        const isWaiting = i > (room.now_index || 0);
+        const grip =
+          isWaiting && waiting > 1
+            ? `<button class="queue-grip" type="button" data-grip aria-label="${t("phone.desk.drag")}">${ICO.grip}</button>`
+            : "";
         return `
-        <div class="desk-row ${playing ? "on" : ""}">
+        <div class="desk-row ${playing ? "on" : ""}" ${isWaiting ? `data-waiting="${item.id}"` : ""}>
+          ${grip}
           ${songArt(item, { playing })}
           <div class="desk-copy">
             <b>${escapeHtml(songTitle(item))}</b>
@@ -101,6 +154,7 @@ export async function loadRoom(opts) {
           <div class="desk-actions">
             <button class="row-action queue-action ${playing ? "on" : ""}" data-play="${item.id}" aria-label="${t("phone.desk.playThis")}">${ICO.play}<span>${t("phone.desk.playThis")}</span></button>
             ${canBump ? `<button class="row-action ghost" data-bump="${item.id}" aria-label="${t("phone.desk.bump")}">${ICO.bump}</button>` : ""}
+            ${playing ? "" : `<button class="row-action ghost" data-remove="${item.id}" data-title="${escapeHtml(songTitle(item)).replace(/"/g, "&quot;")}" aria-label="${t("phone.desk.remove")}">${ICO.close}</button>`}
           </div>
         </div>`;
       })
@@ -133,6 +187,12 @@ export async function loadRoom(opts) {
         loadRoom({ room: data });
       };
     });
+  $("queue")
+    .querySelectorAll("[data-remove]")
+    .forEach((btn) => {
+      btn.onclick = () => removeFromQueue(btn);
+    });
+  refocus();
   const goLib = $("queue").querySelector("[data-go-lib]");
   if (goLib) goLib.onclick = () => showDeskPane("lib");
 }

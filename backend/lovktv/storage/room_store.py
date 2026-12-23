@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import threading
 import time
 import uuid
@@ -11,8 +12,16 @@ from urllib.parse import urlparse
 from lovktv.core.db import connect as db_connect
 from lovktv.core.db import execute
 from lovktv.core.schema import ROOM_FIELDS
+from lovktv.domain.room_contract import normalize_key_shift
 
 _LOCK = threading.Lock()
+
+# A pick has to hold the stage this long before it counts as sung. Shorter
+# stays are people flicking past songs, and would drown the real history.
+SUNG_MIN_MS = 60_000
+
+# Bookkeeping columns that clients have no use for.
+_STAGE_FIELDS = ("stage_item", "stage_song", "stage_at")
 
 
 class RoomRepository(Protocol):
@@ -20,6 +29,9 @@ class RoomRepository(Protocol):
     def enqueue(self, code: str, song_id: str) -> dict[str, Any]: ...
     def bump(self, code: str, item_id: str) -> dict[str, Any]: ...
     def skip(self, code: str) -> dict[str, Any]: ...
+    def remove_queue_item(self, code: str, item_id: str) -> dict[str, Any]: ...
+    def move(self, code: str, item_id: str, before_id: str = "") -> dict[str, Any]: ...
+    def shuffle(self, code: str) -> dict[str, Any]: ...
     def play_now(
         self, code: str, item_id: str = "", song_id: str = ""
     ) -> dict[str, Any]: ...
@@ -33,6 +45,7 @@ class RoomRepository(Protocol):
         lyric_size: int | None = None,
         display_mode: str | None = None,
         paused: bool | None = None,
+        key_shift: int | None = None,
     ) -> dict[str, Any]: ...
     def set_room_lan(
         self,
@@ -235,6 +248,8 @@ def room_snapshot(code: str) -> dict[str, Any]:
             execute(conn, "UPDATE rooms SET now_index=0 WHERE code=?", (code,))
         index = 0
         room["now_index"] = 0
+    for name in _STAGE_FIELDS:
+        room.pop(name, None)
     return {
         **room,
         "queue": items,
@@ -246,6 +261,55 @@ def _song(song_id: str) -> dict[str, Any] | None:
     from lovktv.storage.store import get_song
 
     return get_song(song_id)
+
+
+def _queue_rows(conn: Any, code: str) -> list[dict[str, Any]]:
+    # Same join as the snapshot, so `now_index` addresses the same rows.
+    rows = execute(
+        conn,
+        """SELECT queue.id, queue.song_id FROM queue
+        JOIN songs ON songs.id=queue.song_id
+        WHERE queue.room=? ORDER BY queue.position ASC, queue.created_at ASC""",
+        (code,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _write_order(conn: Any, items: list[dict[str, Any]]) -> None:
+    for position, row in enumerate(items, start=1):
+        execute(conn, "UPDATE queue SET position=? WHERE id=?", (position, row["id"]))
+
+
+def _settle_stage(conn: Any, code: str) -> None:
+    """Record who just left the stage and reset what belonged to that song.
+
+    Every command that can change the song on stage calls this inside its own
+    transaction, so history and the per-song key follow the queue exactly.
+    """
+    row = execute(conn, "SELECT * FROM rooms WHERE code=?", (code,)).fetchone()
+    if not row:
+        return
+    room = dict(row)
+    items = _queue_rows(conn, code)
+    index = int(room.get("now_index") or 0)
+    now = items[index] if 0 <= index < len(items) else None
+    now_item = str(now["id"]) if now else ""
+    left_item = str(room.get("stage_item") or "")
+    if now_item == left_item:
+        return
+    at = now_ms()
+    left_song = str(room.get("stage_song") or "")
+    if left_song and at - int(room.get("stage_at") or 0) >= SUNG_MIN_MS:
+        execute(
+            conn,
+            "INSERT INTO room_history (id,room,song_id,created_at) VALUES (?,?,?,?)",
+            (new_id(), code, left_song, at),
+        )
+    execute(
+        conn,
+        "UPDATE rooms SET stage_item=?, stage_song=?, stage_at=?, key_shift=0 WHERE code=?",
+        (now_item, str(now["song_id"]) if now else "", at if now else 0, code),
+    )
 
 
 def enqueue(code: str, song_id: str) -> dict[str, Any]:
@@ -272,6 +336,7 @@ def enqueue(code: str, song_id: str) -> dict[str, Any]:
         )
         if snap.get("now_playing") is None:
             execute(conn, "UPDATE rooms SET now_index=0 WHERE code=?", (code,))
+        _settle_stage(conn, code)
     return room_snapshot(code)
 
 
@@ -308,9 +373,58 @@ def remove_queue_item(code: str, item_id: str) -> dict[str, Any]:
         nxt = 0 if remaining <= 0 or now >= remaining else now
     with _LOCK, connect() as conn:
         execute(conn, "DELETE FROM queue WHERE id=? AND room=?", (item_id, code))
-        execute(
-            conn, "UPDATE rooms SET now_index=?, paused=0 WHERE code=?", (nxt, code)
-        )
+        execute(conn, "UPDATE rooms SET now_index=? WHERE code=?", (nxt, code))
+        if idx == now:
+            # Only a new song on stage lifts the pause. Tidying the list
+            # while the room is paused must not start the music again.
+            execute(conn, "UPDATE rooms SET paused=0 WHERE code=?", (code,))
+        _settle_stage(conn, code)
+    return room_snapshot(code)
+
+
+def move(code: str, item_id: str, before_id: str = "") -> dict[str, Any]:
+    """Put one pick in front of another; an empty `before_id` means last.
+
+    Targets are ids rather than indexes: two phones edit the same list, and an
+    index computed from a stale snapshot would land on the wrong song.
+    """
+    code = str(code or "").upper()
+    room = ensure_room(code)
+    if item_id != before_id:
+        with _LOCK, connect() as conn:
+            items = _queue_rows(conn, code)
+            index = int(room["now_index"])
+            now = items[index]["id"] if 0 <= index < len(items) else ""
+            item = next((row for row in items if row["id"] == item_id), None)
+            known = not before_id or any(row["id"] == before_id for row in items)
+            if item and known and item_id != now:
+                items.remove(item)
+                at = next(
+                    (i for i, row in enumerate(items) if row["id"] == before_id),
+                    len(items),
+                )
+                items.insert(at, item)
+                _write_order(conn, items)
+                if now:
+                    index = next(i for i, row in enumerate(items) if row["id"] == now)
+                    execute(
+                        conn,
+                        "UPDATE rooms SET now_index=? WHERE code=?",
+                        (index, code),
+                    )
+    return room_snapshot(code)
+
+
+def shuffle(code: str) -> dict[str, Any]:
+    """Shuffle what is still waiting; the song on stage stays put."""
+    code = str(code or "").upper()
+    room = ensure_room(code)
+    with _LOCK, connect() as conn:
+        items = _queue_rows(conn, code)
+        head = max(0, int(room["now_index"]) + 1)
+        waiting = items[head:]
+        random.shuffle(waiting)
+        _write_order(conn, items[:head] + waiting)
     return room_snapshot(code)
 
 
@@ -320,6 +434,7 @@ def clear_queue(code: str) -> dict[str, Any]:
     with _LOCK, connect() as conn:
         execute(conn, "DELETE FROM queue WHERE room=?", (code,))
         execute(conn, "UPDATE rooms SET now_index=0, paused=0 WHERE code=?", (code,))
+        _settle_stage(conn, code)
     return room_snapshot(code)
 
 
@@ -333,6 +448,7 @@ def delete_room(code: str) -> bool:
             return False
         execute(conn, "DELETE FROM queue WHERE room=?", (code,))
         execute(conn, "DELETE FROM hosts WHERE room=?", (code,))
+        execute(conn, "DELETE FROM room_history WHERE room=?", (code,))
         execute(conn, "DELETE FROM rooms WHERE code=?", (code,))
     return True
 
@@ -351,6 +467,7 @@ def skip(code: str) -> dict[str, Any]:
         execute(
             conn, "UPDATE rooms SET now_index=?, paused=0 WHERE code=?", (nxt, code)
         )
+        _settle_stage(conn, code)
     return room_snapshot(code)
 
 
@@ -386,6 +503,7 @@ def play_now(code: str, item_id: str = "", song_id: str = "") -> dict[str, Any]:
         execute(
             conn, "UPDATE rooms SET now_index=?, paused=0 WHERE code=?", (idx, code)
         )
+        _settle_stage(conn, code)
     return room_snapshot(code)
 
 
@@ -398,6 +516,7 @@ def set_mix(
     lyric_size: int | None = None,
     paused: bool | None = None,
     display_mode: str | None = None,
+    key_shift: int | None = None,
 ) -> dict[str, Any]:
     from lovktv.storage.store import (
         normalize_display_mode,
@@ -418,6 +537,8 @@ def set_mix(
         fields["lyric_size"] = normalize_lyric_size(lyric_size)
     if display_mode is not None:
         fields["display_mode"] = normalize_display_mode(display_mode)
+    if key_shift is not None:
+        fields["key_shift"] = normalize_key_shift(key_shift)
     if paused is not None:
         fields["paused"] = 1 if paused else 0
     allowed = {key: value for key, value in fields.items() if key in ROOM_FIELDS}
@@ -430,6 +551,39 @@ def set_mix(
                 (*allowed.values(), code.upper()),
             )
     return room_snapshot(code)
+
+
+def room_history(code: str, limit: int = 60) -> list[dict[str, Any]]:
+    """Songs this room has sung, newest first, one row per song."""
+    with connect() as conn:
+        rows = execute(
+            conn,
+            """SELECT songs.id AS song_id, songs.title, songs.artist, songs.language,
+            songs.status, COUNT(*) AS times, MAX(room_history.created_at) AS last_at
+            FROM room_history JOIN songs ON songs.id=room_history.song_id
+            WHERE room_history.room=?
+            GROUP BY songs.id, songs.title, songs.artist, songs.language, songs.status
+            ORDER BY last_at DESC LIMIT ?""",
+            (str(code or "").upper(), max(1, min(int(limit), 200))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def hot_songs(days: int = 30, limit: int = 20) -> list[dict[str, Any]]:
+    """Most sung songs across every room. Carries no room or singer."""
+    since = now_ms() - max(1, int(days)) * 86_400_000
+    with connect() as conn:
+        rows = execute(
+            conn,
+            """SELECT songs.id AS song_id, songs.title, songs.artist, songs.language,
+            songs.status, COUNT(*) AS times, MAX(room_history.created_at) AS last_at
+            FROM room_history JOIN songs ON songs.id=room_history.song_id
+            WHERE room_history.created_at>=? AND songs.status='ready'
+            GROUP BY songs.id, songs.title, songs.artist, songs.language, songs.status
+            ORDER BY times DESC, last_at DESC LIMIT ?""",
+            (since, max(1, min(int(limit), 100))),
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def set_room_lan(
@@ -461,6 +615,9 @@ class SqliteRoomStore:
     enqueue = staticmethod(enqueue)
     bump = staticmethod(bump)
     skip = staticmethod(skip)
+    remove_queue_item = staticmethod(remove_queue_item)
+    move = staticmethod(move)
+    shuffle = staticmethod(shuffle)
     play_now = staticmethod(play_now)
     set_mix = staticmethod(set_mix)
     set_room_lan = staticmethod(set_room_lan)

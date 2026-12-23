@@ -38,12 +38,29 @@ class HostApiHandler(
     private val lanOrigin: () -> String,
     private val rememberCode: (String) -> Unit,
     private val broadcast: (String, String) -> Unit,
+    private val react: (String, String) -> Unit,
 ) {
     suspend fun handle(call: ApplicationCall, kind: ApiKind) {
         val method = call.request.httpMethod.value
         val incoming = if (method == "GET" || method == "HEAD") ByteArray(0) else call.receive<ByteArray>()
+        if (kind is ApiKind.RoomHistory) {
+            call.response.headers.append(HttpHeaders.CacheControl, "no-store")
+            call.respondText(localRoom.historyJson(kind.code), ContentType.Application.Json)
+            return
+        }
+        if (kind is ApiKind.RoomReact) {
+            val name = runCatching { JSONObject(incoming.toString(Charsets.UTF_8)).optString("kind") }.getOrDefault("")
+            if (name !in REACTIONS) {
+                call.respond(HttpStatusCode.BadRequest, "bad request")
+                return
+            }
+            react(kind.code, name)
+            call.respondText("{\"ok\":true}", ContentType.Application.Json)
+            return
+        }
         val localRoomApi = kind is ApiKind.RoomCreate || kind is ApiKind.RoomGet || kind is ApiKind.RoomQueue ||
-            kind is ApiKind.RoomBump || kind is ApiKind.RoomSkip || kind is ApiKind.RoomPlay || kind is ApiKind.RoomMix
+            kind is ApiKind.RoomBump || kind is ApiKind.RoomSkip || kind is ApiKind.RoomPlay || kind is ApiKind.RoomMix ||
+            kind is ApiKind.RoomRemove || kind is ApiKind.RoomMove || kind is ApiKind.RoomShuffle
         if (localRoomApi) {
             try {
                 val json = fallbackJson(kind, incoming)
@@ -115,6 +132,9 @@ class HostApiHandler(
             is ApiKind.RoomQueue -> localRoom.enqueue(kind.code, obj.optString("song_id")).toJson()
             is ApiKind.RoomBump -> localRoom.bump(kind.code, obj.optString("id")).toJson()
             is ApiKind.RoomSkip -> localRoom.skip(kind.code).toJson()
+            is ApiKind.RoomRemove -> localRoom.remove(kind.code, obj.optString("id")).toJson()
+            is ApiKind.RoomMove -> localRoom.move(kind.code, obj.optString("id"), obj.optString("before")).toJson()
+            is ApiKind.RoomShuffle -> localRoom.shuffle(kind.code).toJson()
             is ApiKind.RoomPlay -> localRoom.playNow(kind.code, obj.optString("id"), obj.optString("song_id")).toJson()
             is ApiKind.RoomMix -> localRoom.setMix(
                 kind.code,
@@ -126,9 +146,14 @@ class HostApiHandler(
                     obj.get("paused") is Number -> obj.optInt("paused") != 0
                     else -> obj.optBoolean("paused")
                 },
+                keyShift = if (obj.has("key_shift")) obj.optInt("key_shift") else null,
             ).toJson()
             else -> throw IllegalArgumentException("处理服务器暂时连不上")
         }
+    }
+
+    private companion object {
+        val REACTIONS = setOf("clap", "heart", "fire", "laugh", "rose")
     }
 
     private fun fetchApi(call: ApplicationCall, incoming: ByteArray): ByteArray? {

@@ -4,13 +4,18 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
-from lovktv.api.models import RoomCommandPayload, RoomLanPayload
-from lovktv.domain.room_contract import normalize_playback_event
+from lovktv.api.models import RoomCommandPayload, RoomLanPayload, RoomReactionPayload
+from lovktv.domain.room_contract import (
+    normalize_playback_event,
+    normalize_reaction,
+    normalize_room_code,
+)
 from lovktv.identity.plans import PLAN_ROOM_LIMITS, effective_plan
 from lovktv.identity.points import charge_queue
 from lovktv.locale.i18n import (
     localize_error_text,
     localize_exc,
+    localize_song,
     request_lang,
     translate,
     ws_lang,
@@ -19,6 +24,7 @@ from lovktv.platform.runtime import _mics, _peers, _rooms
 from lovktv.rooms.service import RoomCommand, room_service
 from lovktv.services.http import current_user, fail, set_host_cookie
 from lovktv.services.room_runtime import (
+    allow_reaction,
     bind_host,
     broadcast,
     host_machine,
@@ -30,11 +36,13 @@ from lovktv.storage import store
 from lovktv.storage.room_store import (
     count_user_rooms,
     ensure_room_for_host,
+    hot_songs,
     room_for_hosts,
+    room_history,
     set_room_lan,
     set_room_owner,
 )
-from lovktv.storage.store import get_song, host_keys
+from lovktv.storage.store import get_song, host_keys, with_media_flags
 
 router = APIRouter()
 
@@ -129,6 +137,62 @@ async def api_bump(request: Request, code: str, payload: RoomCommandPayload) -> 
     )
     await broadcast(code, {"type": "snapshot", "room": view})
     return view
+
+
+async def _queue_edit(
+    request: Request, code: str, action: str, payload: RoomCommandPayload
+) -> dict:
+    code = code.upper()
+    try:
+        snap = run_command(code, RoomCommand.from_payload(action, payload.as_dict()))
+    except ValueError as exc:
+        raise HTTPException(400, localize_exc(request, exc)) from exc
+    view = room_view(code, snap, lang=request_lang(request))
+    await broadcast(code, {"type": "snapshot", "room": view})
+    return view
+
+
+@router.post("/api/rooms/{code}/remove")
+async def api_remove(request: Request, code: str, payload: RoomCommandPayload) -> dict:
+    return await _queue_edit(request, code, "remove", payload)
+
+
+@router.post("/api/rooms/{code}/move")
+async def api_move(request: Request, code: str, payload: RoomCommandPayload) -> dict:
+    return await _queue_edit(request, code, "move", payload)
+
+
+@router.post("/api/rooms/{code}/shuffle")
+async def api_shuffle(request: Request, code: str) -> dict:
+    return await _queue_edit(request, code, "shuffle", RoomCommandPayload())
+
+
+@router.post("/api/rooms/{code}/react")
+async def api_react(request: Request, code: str, payload: RoomReactionPayload) -> dict:
+    try:
+        room = normalize_room_code(code)
+        kind = normalize_reaction(payload.kind)
+    except ValueError as exc:
+        raise HTTPException(400, localize_exc(request, exc)) from exc
+    # Over the limit is not an error worth a toast; the tap just does not land.
+    ok = allow_reaction(f"{room}|{request_ip(request)}")
+    if ok:
+        await broadcast(room, {"type": "reaction", "kind": kind})
+    return {"ok": ok}
+
+
+def _song_cards(rows: list[dict], lang: str) -> list[dict]:
+    return [localize_song(lang, with_media_flags(row) or row) for row in rows]
+
+
+@router.get("/api/rooms/{code}/history")
+def api_room_history(request: Request, code: str) -> dict:
+    return {"songs": _song_cards(room_history(code), request_lang(request))}
+
+
+@router.get("/api/charts/hot")
+def api_hot_chart(request: Request) -> dict:
+    return {"songs": _song_cards(hot_songs(), request_lang(request))}
 
 
 @router.post("/api/rooms/{code}/skip")
@@ -251,8 +315,8 @@ async def ws_room(ws: WebSocket, code: str) -> None:
                             )
                             continue
                     snap = run_command(code, RoomCommand.from_payload("enqueue", msg))
-                elif action == "mix":
-                    snap = run_command(code, RoomCommand.from_payload("mix", msg))
+                elif action in {"mix", "remove", "move", "shuffle"}:
+                    snap = run_command(code, RoomCommand.from_payload(action, msg))
                 else:
                     await ws.send_json(
                         {

@@ -1,0 +1,57 @@
+/* Moments on top of the stage: key changes, what plays next, reactions. */
+.tv-hud,
+.next-up,
+.reactions { position: fixed; pointer-events: none; }
+.tv-hud[hidden],
+.next-up[hidden] { display: none; }
+.tv-hud {
+  z-index: 46;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 14px 30px;
+  border-radius: 999px;
+  background: rgba(9, 9, 12, .78);
+  color: var(--text);
+  font-size: 32px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.next-up {
+  z-index: 45;
+  top: 32px;
+  right: 32px;
+  max-width: 38%;
+  padding: 16px 24px;
+  border-radius: var(--r-l);
+  background: rgba(9, 9, 12, .78);
+  animation: next-up-in .32s ease-out;
+}
+.next-up span { display: block; color: var(--gold); font-size: 18px; font-weight: 600; }
+.next-up b,
+.next-up em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next-up b { margin-top: 4px; font-size: 28px; line-height: 1.3; }
+.next-up em { color: var(--muted); font-size: 18px; font-style: normal; }
+@keyframes next-up-in { from { opacity: 0; transform: translateX(24px); } }
+.reactions { z-index: 44; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; }
+.reactions span {
+  position: absolute;
+  bottom: 18%;
+  line-height: 1;
+  animation: reaction-float 2.6s ease-out forwards;
+}
+@keyframes reaction-float {
+  0% { opacity: 0; transform: translate(0, 0) scale(.5); }
+  12% { opacity: 1; transform: translate(0, -5vh) scale(1.1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--sway, 0), -52vh) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .next-up { animation: none; }
+  .reactions span { animation-name: reaction-fade; }
+}
+@keyframes reaction-fade {
+  0%, 100% { opacity: 0; }
+  15%, 75% { opacity: 1; }
+}

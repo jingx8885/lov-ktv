@@ -20,6 +20,18 @@ export function mediaEndedAt(currentTime, duration, margin = 1.5) {
   return time >= dur - slack;
 }
 
+/**
+ * The song that takes the stage when this one ends. Mirrors the room's skip:
+ * the current pick leaves the list, and past the end it wraps to the top.
+ * @param {Room | null | undefined} room
+ */
+export function nextUp(room) {
+  const now = room && room.now_playing;
+  if (!now) return null;
+  const rest = (room.queue || []).filter((item) => item.id !== now.id);
+  return rest[Number(room.now_index) || 0] || rest[0] || null;
+}
+
 /** @param {QueueItem | null | undefined} item */
 export function roomItemIdentity(item) {
   if (!item) return { itemKey: "", mediaRev: "" };

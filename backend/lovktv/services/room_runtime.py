@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import time
+from collections import deque
+
 from fastapi import WebSocket
 
 from lovktv.locale.i18n import localize_song
@@ -24,6 +27,24 @@ def room_view(code: str, snap: dict | None = None, lang: str = "zh") -> dict:
     ]
     room["paused"] = bool(int(room.get("paused") or 0))
     return room
+
+
+# Taps, not messages: enough for enthusiastic clapping, too few to flood a TV.
+REACTION_BURST = 10
+REACTION_WINDOW_S = 3.0
+_reactions: dict[str, deque[float]] = {}
+
+
+def allow_reaction(key: str, now: float | None = None) -> bool:
+    at = time.monotonic() if now is None else now
+    if len(_reactions) > 2000:
+        for stale in [k for k, v in _reactions.items() if at - v[-1] > REACTION_WINDOW_S]:
+            _reactions.pop(stale, None)
+    hits = _reactions.setdefault(key, deque(maxlen=REACTION_BURST))
+    if len(hits) == REACTION_BURST and at - hits[0] < REACTION_WINDOW_S:
+        return False
+    hits.append(at)
+    return True
 
 
 async def broadcast(code: str, payload: dict, skip: WebSocket | None = None) -> None:

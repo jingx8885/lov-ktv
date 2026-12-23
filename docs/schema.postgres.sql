@@ -29,8 +29,20 @@ CREATE TABLE IF NOT EXISTS rooms (
   lan_origin TEXT NOT NULL DEFAULT '',
   lan_mic_port INTEGER NOT NULL DEFAULT 0,
   lan_mic_sample_rate INTEGER NOT NULL DEFAULT 48000,
-  lan_seen_at BIGINT NOT NULL DEFAULT 0
+  lan_seen_at BIGINT NOT NULL DEFAULT 0,
+  key_shift INTEGER NOT NULL DEFAULT 0,
+  stage_item TEXT NOT NULL DEFAULT '',
+  stage_song TEXT NOT NULL DEFAULT '',
+  stage_at BIGINT NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS room_history (
+  id TEXT PRIMARY KEY,
+  room TEXT NOT NULL,
+  song_id TEXT NOT NULL,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS room_history_room ON room_history (room, created_at);
+CREATE INDEX IF NOT EXISTS room_history_song ON room_history (song_id, created_at);
 CREATE TABLE IF NOT EXISTS queue (
   id TEXT PRIMARY KEY,
   room TEXT NOT NULL,
@@ -51,6 +63,7 @@ CREATE TABLE IF NOT EXISTS users (
   language TEXT NOT NULL DEFAULT 'zh',
   google_sub TEXT NOT NULL DEFAULT '',
   lovbrowser_sub TEXT NOT NULL DEFAULT '',
+  apple_sub TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
   plan TEXT NOT NULL DEFAULT 'free',
   plan_status TEXT NOT NULL DEFAULT 'active',

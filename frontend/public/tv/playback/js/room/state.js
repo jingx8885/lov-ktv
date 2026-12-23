@@ -5,6 +5,17 @@ let roomWsCode = "";
 let roomWsRetry = 0;
 let roomWsTimer = 0;
 let roomWsStamp = "";
+const eventListeners = new Set();
+
+/**
+ * Room messages that are moments rather than state, such as a reaction.
+ * Nothing replays them after a reconnect.
+ * @param {(msg: { type: string, kind?: string }) => void} fn
+ */
+export function onRoomEvent(fn) {
+  eventListeners.add(fn);
+  return () => eventListeners.delete(fn);
+}
 
 export function snapshotStamp(room) {
   if (!room) return "";
@@ -25,6 +36,7 @@ export function snapshotStamp(room) {
     mic: room.mic_on,
     lyric_mode: room.lyric_mode,
     lyric_size: room.lyric_size,
+    key: room.key_shift,
     queue: (room.queue || []).map((item) => [
       item.id,
       item.song_id,
@@ -70,6 +82,8 @@ export function watchRoom(code, onRoom) {
         if (stamp === roomWsStamp) return;
         roomWsStamp = stamp;
         onRoom(msg.room);
+      } else if (msg && msg.type === "reaction") {
+        eventListeners.forEach((fn) => fn(msg));
       }
     } catch (err) {}
   };

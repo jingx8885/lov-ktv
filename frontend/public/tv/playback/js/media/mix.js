@@ -2,6 +2,8 @@ import { t } from "../../../../shared/i18n/js/i18n.js";
 import { $ } from "../../../../shared/ui/js/dom.js";
 import { state } from "../../../state.js";
 import { applyLyricSize } from "../lyric/size.js";
+import { applyKey } from "../../../audio/js/key.js";
+import { paintKeyHud } from "../../../stage/js/hud.js";
 
 export function mediaRevFor(songId) {
   const snap = state.room;
@@ -103,9 +105,20 @@ export function trackSongId(src) {
   return ident ? ident.songId : "";
 }
 
+/**
+ * URLs of the file an element is really holding; none once it is cleared.
+ * `currentSrc` keeps naming the old file after the attribute is removed and
+ * load() has emptied the element. Trusting it made the first song of a page
+ * look loaded, so it was never fetched again and the TV stayed silent.
+ */
+function heldSources(el) {
+  const attr = el && el.getAttribute("src");
+  return attr ? [attr, el.currentSrc, el.src] : [];
+}
+
 /** Song id of whatever the audio element currently holds. */
 export function elementSongId(el) {
-  return trackSongId((el && (el.getAttribute("src") || el.currentSrc || el.src)) || "");
+  return trackSongId(heldSources(el)[0]);
 }
 
 function nowSongId() {
@@ -153,16 +166,15 @@ export function ensureActiveTrack(songId, preserveTime = true) {
   if (!audio || !songId) return false;
   const name = activeTrackName(songId);
   const url = mediaUrl(songId, name);
-  const current = audio.getAttribute("src") || audio.currentSrc || audio.src;
+  const held = heldSources(audio);
   // A queue update calls this for the song already on stage. An absolutized
   // or redirected src is the same file; reloading it starts the song over.
-  if ([audio.getAttribute("src"), audio.currentSrc, audio.src].some((item) => sameMediaSrc(item, url))) {
+  if (held.some((item) => sameMediaSrc(item, url))) {
     return false;
   }
   // Carrying the clock across a song change would start the next song part
   // way in. Only an original/backing swap of the same song keeps its time.
-  const currentId = mediaIdentity(current);
-  const sameSong = (!!currentId && currentId.songId === songId) || elementSongId(audio) === songId;
+  const sameSong = elementSongId(audio) === songId;
   const liveTime = preserveTime && sameSong ? Number(audio.currentTime) || 0 : 0;
   // stopAudioOnly clears the element before a same-song revision reload, so
   // the clock only still exists on the room's saved resume point.
@@ -206,6 +218,8 @@ export function applyMix() {
   if (now && now.status === "ready") ensureActiveTrack(now.song_id);
   karaoke.muted = false;
   karaoke.volume = vol;
+  applyKey();
+  paintKeyHud(state.room);
   const g = Math.max(0, Math.min(1, vol * micGain));
   const filtered = !!(window.LovAec && LovAec.isActive());
   if (filtered) LovAec.setGain(g);

@@ -60,6 +60,12 @@ class HostWebSocketHandler(
         scope.launch { broadcast(room, json) }
     }
 
+    /** A reaction is a moment, not state: peers that are away never see it. */
+    fun reactAsync(code: String, kind: String) {
+        val payload = JSONObject().put("type", "reaction").put("kind", kind).toString()
+        scope.launch { send(code, payload) }
+    }
+
     suspend fun proxy(session: DefaultWebSocketServerSession, path: String, query: String) {
         val remote = HostGateway.websocketUrl(HostGateway.remoteUrl(processOrigin(), path, query.ifBlank { null }))
         val remoteSocket = http.newWebSocket(Request.Builder().url(remote).build(), object : WebSocketListener() {
@@ -100,8 +106,11 @@ class HostWebSocketHandler(
     }
 
     private suspend fun broadcast(code: String, json: String) {
+        send(code, JSONObject().put("type", "snapshot").put("room", JSONObject(json)).toString())
+    }
+
+    private suspend fun send(code: String, payload: String) {
         val peers = sockets[code] ?: return
-        val payload = JSONObject().put("type", "snapshot").put("room", JSONObject(json)).toString()
         for (peer in peers) runCatching { peer.outgoing.send(Frame.Text(payload)) }
     }
 }

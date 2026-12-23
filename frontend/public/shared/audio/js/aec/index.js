@@ -23,6 +23,9 @@
       return workletReady || Promise.resolve(ctx);
     }
     ctx = new AC();
+    // Plain-http LAN pages have no AudioWorklet. Without this guard the call
+    // below threw, and the click that unlocks the TV never started the song.
+    if (!ctx.audioWorklet) return Promise.resolve(null);
     workletReady = ctx.audioWorklet
       .addModule("/shared/audio/js/aec/worklet.js")
       .then(() => ctx)
@@ -75,7 +78,8 @@
     if (!ctx || !refMix || hookTap || !hook || !hook.source || hook.ctx !== ctx) return;
     hookTap = ctx.createGain();
     hookTap.gain.value = 1;
-    hook.source.connect(hookTap);
+    // Tap after the key change: the mic hears the shifted song, not the file.
+    (hook.gain || hook.source).connect(hookTap);
     hookTap.connect(refMix);
   }
 
@@ -110,7 +114,10 @@
     micSrc = ctx.createMediaStreamSource(next);
     micSrc.connect(node, 0, 0);
     refMix.connect(node, 0, 1);
-    karaokeTap = tapCapture(opts && opts.karaoke);
+    // A hooked element is already tapped below, in the key it is played in.
+    const hook = opts && opts.hook;
+    const hooked = !!(hook && hook.source && hook.ctx === ctx);
+    karaokeTap = hooked ? null : tapCapture(opts && opts.karaoke);
     vocalTap = tapCapture(opts && opts.vocal);
     if (karaokeTap) karaokeTap.connect(refMix);
     if (vocalTap) vocalTap.connect(refMix);

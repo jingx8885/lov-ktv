@@ -155,7 +155,7 @@
 }
 .action-btn { width: 100%; border-top: 1px solid var(--separator); }
 .action-btn.danger { color: #ff453a; }
-.action-cancel { font-weight: 600; }
+.action-cancel { background: var(--surface-2); font-weight: 600; }
 .toast {
   position: fixed;
   left: 50%;

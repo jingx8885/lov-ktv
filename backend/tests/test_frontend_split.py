@@ -9,7 +9,7 @@ def test_runtime_directories_have_one_taxonomy_level():
     expected = {
         ROOT / "phone" / "player" / "js": {"learn", "playback"},
         ROOT / "phone" / "room" / "js": {"room"},
-        ROOT / "shared" / "audio" / "js": {"aec", "bands", "rtc"},
+        ROOT / "shared" / "audio" / "js": {"aec", "bands", "pitch", "rtc"},
         ROOT / "tv" / "playback" / "js": {
             "lyric",
             "media",
@@ -154,6 +154,9 @@ def test_split_assets_are_served(tmp_path, monkeypatch):
             "/tv/stage/css/stage.css",
             "/shared/audio/js/aec/index.js",
             "/shared/audio/js/aec/worklet.js",
+            "/shared/audio/js/pitch/worklet.js",
+            "/shared/audio/js/pitch/core.js",
+            "/tv/stage/css/hud.css",
             "/landing/css/landing.css",
             "/brand/logo.svg",
             "/brand/icon.png",

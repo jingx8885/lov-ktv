@@ -1,6 +1,7 @@
 import { $ } from "../../../shared/ui/js/dom.js";
 import { api } from "../../api.js";
 import { state } from "../../state.js";
+import { applyKey } from "./key.js";
 
 export function liveCtxs() {
   const out = [];
@@ -26,6 +27,7 @@ export function hookAudio() {
   const shared = window.LovAec && LovAec.getCtx();
   state.audioHook = LovBands.hookAnalyser($("karaoke"), state.audioHook, shared ? { ctx: shared } : null);
   if (window.LovAec) LovAec.retap(state.audioHook);
+  applyKey();
 }
 
 export function unlockAudio() {
